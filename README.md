@@ -4,6 +4,9 @@
 
 TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
+> [!WARNING]
+> **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including finished ones like `26.4` and `26.5`. Old version branches are outdated and no longer supported, and work-in-progress branches like `26.6` can be unfinished or broken. The `main` branch always has the current official release.
+
 ---
 
 ## Features
@@ -45,6 +48,8 @@ There are two ways to run each command. Both do the same thing.
 ---
 
 ## Installation
+
+Get the `.mcaddon` from the **`main`** branch only (see the warning at the top).
 
 1. Double-click `TemperatureGUI_26.5.5.mcaddon`. Minecraft imports both packs.
 2. In your world settings, turn on the **Temperature System BP** and **Temperature System RP**.
@@ -247,6 +252,10 @@ Versions follow **26.x.y**:
 - Warm oceans no longer default to cold-lake water temperature
 - Player data is fully cleaned up when a player leaves
 - Script errors are reported at most once every 5 seconds instead of flooding the screen
+
+### 26.6 — In Development
+
+Work on the next major update has started. Features and release notes will be posted here when 26.6 is released. Until then, 26.5.5 is the current version.
 
 ---
 
