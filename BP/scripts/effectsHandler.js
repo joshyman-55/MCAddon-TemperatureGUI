@@ -8,7 +8,7 @@ import {
     playerColdTime, playerHeatTime, playerHydration,
     FROSTBITE_THRESHOLD, HEATSTROKE_THRESHOLD
 } from "./playerState.js";
-import { getArmorTempModifier, getFireProtectionCap, getFrostWalkerCap } from "./armorDetector.js";
+import { getArmorTempModifier } from "./armorDetector.js";
 
 // ── Frostbite ─────────────────────────────────────────────────────────────────
 // Cold accumulates when temp ≤ -9°C and drains when warmer.
@@ -18,13 +18,6 @@ export function applyFrostbite(player, displayC) {
     let coldTime = playerColdTime.get(player.id);
     const { coldBonus } = getArmorTempModifier(player);
     const coldThreshold = -9 - coldBonus;
-
-    const frostWalkerCap = getFrostWalkerCap(player);
-    if (frostWalkerCap !== null && displayC >= frostWalkerCap && displayC <= 0) {
-        coldTime = Math.max(0, coldTime - 20);
-        playerColdTime.set(player.id, coldTime);
-        return;
-    }
 
     if (displayC <= coldThreshold) {
         coldTime += 10;
@@ -62,17 +55,6 @@ export function applyHeatstroke(player, displayC) {
     let charges = playerHydration.get(player.id);
     const { heatBonus } = getArmorTempModifier(player);
     const heatThreshold = 42 + heatBonus;
-    const hasFireResistance = player.getEffect("fire_resistance") !== undefined;
-    const fireProtectionCap = getFireProtectionCap(player);
-    const heatCap = hasFireResistance || fireProtectionCap > 0
-        ? Math.max(hasFireResistance ? 95 : 0, fireProtectionCap)
-        : null;
-
-    if (heatCap !== null && displayC <= heatCap && displayC >= 0) {
-        heatTime = Math.max(0, heatTime - 20);
-        playerHeatTime.set(player.id, heatTime);
-        return;
-    }
 
     if (displayC >= heatThreshold) {
         if (charges > 0) {

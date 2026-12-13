@@ -1,19 +1,13 @@
 {
 	"type": "minecraftBedrock",
-	"name": "TemperatureGUI",
-	"namespace": "TempGUI",
+	"name": "TemperatureGUI [26.3.2]",
+	"namespace": "bridge",
 	"authors": [
 		"Joshyman55"
 	],
 	"targetVersion": "1.26.0",
-	"description": "A weather where you can feel the temperature while playing a game!",
-	"experimentalGameplay": {
-		"upcomingCreatorFeatures": false,
-		"experimentalCreatorCameraFeatures": false,
-		"enableGameTestFramework": true,
-		"renderDragonFeatures": false,
-		"educationEdition": false
-	},
+	"description": "Dynamic temperature with Celsius/Fahrenheit GUI",
+	"experimentalGameplay": {},
 	"bdsProject": false,
 	"packs": {
 		"behaviorPack": "./BP",
@@ -36,7 +30,7 @@
 			[
 				"simpleRewrite",
 				{
-					"packName": "TemperatureGUI"
+					"packName": "TemperatureGUI [26.3.2]"
 				}
 			]
 		]
