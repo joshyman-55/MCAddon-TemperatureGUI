@@ -5,7 +5,7 @@
 TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
 > [!WARNING]
-> **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including finished ones like `26.4` and `26.5`. Old version branches are outdated and no longer supported, and work-in-progress branches like `26.6` can be unfinished or broken. The `main` branch always has the current official release.
+> **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including finished ones like `26.3`, `26.4` and `26.5`. Old version branches are outdated and no longer supported, and work-in-progress branches like `26.6` can be unfinished or broken. The `main` branch always has the current official release.
 
 ---
 
