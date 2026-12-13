@@ -8,7 +8,7 @@ TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedro
 > **You're on the `26.5` branch, a version branch kept only as a record.** It doesn't get updates or support, so don't download or install anything from this branch. To play TemperatureGUI, switch to the `main` branch.
 
 > [!WARNING]
-> **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including finished ones like `26.4` and `26.5`. Old version branches are outdated and no longer supported, and work-in-progress branches like `26.6` can be unfinished or broken. The `main` branch always has the current official release.
+> **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including finished ones like `26.3`, `26.4` and `26.5`. Old version branches are outdated and no longer supported, and work-in-progress branches like `26.6` can be unfinished or broken. The `main` branch always has the current official release.
 
 ---
 
