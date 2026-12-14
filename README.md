@@ -229,7 +229,7 @@ Versions follow **26.x.y**:
 - Upgraded the Script API to 2.10.0
 - Fixed critical bugs
 
-**26.5.5 (October 31, 2026) — New Biomes Update**
+####**26.5.5 (October 31, 2026) — New Biomes Update**
 
 *New*
 - **Dappled Forest** biome: 11 °C / 52 °F (range 2–18 °C / 36–64 °F), neutral family
