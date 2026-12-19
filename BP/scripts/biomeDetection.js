@@ -100,6 +100,7 @@ export function getBiomeKey(player, lastBiomeKey = "plains") {
         if (id === "minecraft:dripstone_caves") return "dripstone";
         if (id === "minecraft:lush_caves") return "lush";
         if (id === "minecraft:sulfur_caves") return "sulfur";
+        if (id === "minecraft:ice_caves") return "icecaves";
 
         // ── Hills — includes legacy extreme_hills naming. Rocky/temperate
         // highlands only — genuinely snow-capped peaks moved to "frozen" above ──
