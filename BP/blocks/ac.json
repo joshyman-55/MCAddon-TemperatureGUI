@@ -8,43 +8,145 @@
 			},
 			"traits": {
 				"minecraft:placement_direction": {
-					"enabled_states": ["minecraft:cardinal_direction"]
+					"enabled_states": [
+						"minecraft:cardinal_direction"
+					],
+					"y_rotation_offset": 180
 				}
+			},
+			"states": {
+				"tempgui:mode": [
+					"cool",
+					"heat",
+					"fan",
+					"dry",
+					"off"
+				]
 			}
 		},
 		"components": {
 			"minecraft:geometry": "geometry.tempgui_ac",
 			"minecraft:material_instances": {
 				"*": {
-					"texture": "tempgui_ac",
+					"texture": "tempgui_ac_cool",
 					"render_method": "alpha_test"
 				}
 			},
 			"minecraft:destructible_by_mining": {
 				"seconds_to_destroy": 1.5
 			},
+			"tempgui:ac": {},
 			"minecraft:tick": {
-				"interval_range": [20, 20],
+				"interval_range": [
+					20,
+					20
+				],
 				"looping": true
-			},
-			"tempgui:ac": {}
+			}
 		},
 		"permutations": [
 			{
 				"condition": "q.block_state('minecraft:cardinal_direction') == 'north'",
-				"components": { "minecraft:transformation": { "rotation": [0, 0, 0] } }
+				"components": {
+					"minecraft:transformation": {
+						"rotation": [
+							0,
+							0,
+							0
+						]
+					}
+				}
 			},
 			{
 				"condition": "q.block_state('minecraft:cardinal_direction') == 'west'",
-				"components": { "minecraft:transformation": { "rotation": [0, 90, 0] } }
+				"components": {
+					"minecraft:transformation": {
+						"rotation": [
+							0,
+							90,
+							0
+						]
+					}
+				}
 			},
 			{
 				"condition": "q.block_state('minecraft:cardinal_direction') == 'south'",
-				"components": { "minecraft:transformation": { "rotation": [0, 180, 0] } }
+				"components": {
+					"minecraft:transformation": {
+						"rotation": [
+							0,
+							180,
+							0
+						]
+					}
+				}
 			},
 			{
 				"condition": "q.block_state('minecraft:cardinal_direction') == 'east'",
-				"components": { "minecraft:transformation": { "rotation": [0, -90, 0] } }
+				"components": {
+					"minecraft:transformation": {
+						"rotation": [
+							0,
+							-90,
+							0
+						]
+					}
+				}
+			},
+			{
+				"condition": "q.block_state('tempgui:mode') == 'cool'",
+				"components": {
+					"minecraft:material_instances": {
+						"*": {
+							"texture": "tempgui_ac_cool",
+							"render_method": "alpha_test"
+						}
+					}
+				}
+			},
+			{
+				"condition": "q.block_state('tempgui:mode') == 'heat'",
+				"components": {
+					"minecraft:material_instances": {
+						"*": {
+							"texture": "tempgui_ac_heat",
+							"render_method": "alpha_test"
+						}
+					}
+				}
+			},
+			{
+				"condition": "q.block_state('tempgui:mode') == 'fan'",
+				"components": {
+					"minecraft:material_instances": {
+						"*": {
+							"texture": "tempgui_ac_fan",
+							"render_method": "alpha_test"
+						}
+					}
+				}
+			},
+			{
+				"condition": "q.block_state('tempgui:mode') == 'dry'",
+				"components": {
+					"minecraft:material_instances": {
+						"*": {
+							"texture": "tempgui_ac_dry",
+							"render_method": "alpha_test"
+						}
+					}
+				}
+			},
+			{
+				"condition": "q.block_state('tempgui:mode') == 'off'",
+				"components": {
+					"minecraft:material_instances": {
+						"*": {
+							"texture": "tempgui_ac_off",
+							"render_method": "alpha_test"
+						}
+					}
+				}
 			}
 		]
 	}

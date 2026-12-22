@@ -1,2 +1,4 @@
 pack.name=TemperatureGUI BP
 pack.description=A weather where you can feel the temperature while playing a game!
+tile.tempgui:ac.name=Air Conditioner
+item.tempgui:ac_remote.name=AC Remote

@@ -4,8 +4,20 @@
 	"resource_pack_name": "TemperatureGUI",
 	"texture_name": "atlas.terrain",
 	"texture_data": {
-		"tempgui_ac": {
-			"textures": "textures/blocks/ac"
+		"tempgui_ac_cool": {
+			"textures": "textures/blocks/ac_cool"
+		},
+		"tempgui_ac_heat": {
+			"textures": "textures/blocks/ac_heat"
+		},
+		"tempgui_ac_fan": {
+			"textures": "textures/blocks/ac_fan"
+		},
+		"tempgui_ac_dry": {
+			"textures": "textures/blocks/ac_dry"
+		},
+		"tempgui_ac_off": {
+			"textures": "textures/blocks/ac_off"
 		}
 	}
 }
