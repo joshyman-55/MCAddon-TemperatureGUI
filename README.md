@@ -223,7 +223,7 @@ Versions follow **26.x.y**:
 - Thirst bar JSON UI in progress: icon assets placed and data pipeline wired, currently blocked on a "Type not specified" error in `hud_screen.json`
 - Frost/heat screen overlays, Vector3 migration and activity-based heat generation not yet started
 - Starts the modern era; does not replace 26.4
-- Unit switch changed from `/function tempunit_c` / `tempunit_f` to `/function temp/celsius` / `temp/fahrenheit`
+- Unit switch changed from `/function tempunit_c` / `/function tempunit_f` to `/function temp/celsius` / `/function temp/fahrenheit`
 
 **26.5.1 (September 19, 2026)**
 - Added chat commands for the unit toggle; `/function` commands stay as the stand-in until `chatSend` reaches the stable API
