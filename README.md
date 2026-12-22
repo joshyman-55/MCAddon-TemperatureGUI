@@ -257,7 +257,7 @@ Versions follow **26.x.y**:
 - Player data is fully cleaned up when a player leaves
 - Script errors are reported at most once every 5 seconds instead of flooding the screen
 
-**26.5.6 (December 2026) — Ice Caves**
+**26.5.6 (December 22, 2026) — Ice Caves**
 
 *New*
 - **Ice Caves** biome (from Minecraft's Deep Freeze drop): −5 °C / 23 °F (range −10 to −1 °C / 14–30 °F), cold family, normal humidity
