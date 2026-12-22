@@ -1,12 +1,14 @@
-# TemperatureGUI
+# TemperatureGUI — Minecraft Bedrock Temperature Addon
+
+**By Joshyman55** · Current version: **26.5.6** · Script API `@minecraft/server` 2.10.0
+
+TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
 > [!CAUTION]
-> **You're on the `26.5` branch, an old version kept only as a record.** 26.5 was the Core Redesign + Thirst Update, and its last release was 26.5.10 (Ice Caves). It's no longer updated or supported, so don't download or install anything from this branch. To play TemperatureGUI, switch to the `main` branch.
+> **You're on the `26.6` development branch.** 26.6 is still being built, so the files here are unfinished, may not load and can change at any time. Don't download or install anything from this branch. To play TemperatureGUI, switch to the `main` branch.
 
 > [!WARNING]
 > **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including old version branches like `26.4` and `26.5`, which are outdated and no longer supported, and the `26.6` development branch, which can be unfinished or broken. The `main` branch always has the current official release.
-
-TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
 ---
 
@@ -50,7 +52,9 @@ There are two ways to run each command. Both do the same thing.
 
 ## Installation
 
-1. Double-click `TemperatureGUI_26.5.5.mcaddon`. Minecraft imports both packs.
+Get the `.mcaddon` from the **`main`** branch only (see the warning at the top).
+
+1. Double-click `TemperatureGUI_26.5.6.mcaddon`. Minecraft imports both packs.
 2. In your world settings, turn on the **Temperature System BP** and **Temperature System RP**.
 3. Under **Experiments**, turn on **Beta APIs** for the `;temp` / `;time` chat commands, or turn on **cheats** to use the `/function` commands instead.
 
@@ -64,11 +68,12 @@ There are two ways to run each command. Both do the same thing.
 |---|---|---|---|
 | Frozen (ice spikes, frozen peaks…) | −18 °C / 0 °F | −30 °C / −22 °F | −10 °C / 14 °F |
 | Snowy | −10 °C / 14 °F | −20 °C / −4 °F | −2 °C / 28 °F |
+| **Ice Caves** *(new)* | −5 °C / 23 °F | −10 °C / 14 °F | −1 °C / 30 °F |
 | Taiga | 5 °C / 41 °F | −8 °C / 18 °F | 12 °C / 54 °F |
 | Hills | 8 °C / 46 °F | −2 °C / 28 °F | 16 °C / 61 °F |
 | Pale Garden | 10 °C / 50 °F | 0 °C / 32 °F | 16 °C / 61 °F |
 | Ocean | 10 °C / 50 °F | 2 °C / 36 °F | 16 °C / 61 °F |
-| **Dappled Forest** *(new)* | 11 °C / 52 °F | 2 °C / 36 °F | 18 °C / 64 °F |
+| Dappled Forest | 11 °C / 52 °F | 2 °C / 36 °F | 18 °C / 64 °F |
 | Plains | 12 °C / 54 °F | 5 °C / 41 °F | 22 °C / 72 °F |
 | Forest | 13 °C / 55 °F | 4 °C / 39 °F | 20 °C / 68 °F |
 | Deep Dark | 13 °C / 55 °F | 6 °C / 43 °F | 18 °C / 64 °F |
@@ -80,7 +85,7 @@ There are two ways to run each command. Both do the same thing.
 | Swamp | 20 °C / 68 °F | 12 °C / 54 °F | 28 °C / 82 °F |
 | Cherry Grove | 20 °C / 68 °F | 10 °C / 50 °F | 26 °C / 79 °F |
 | Beach | 22 °C / 72 °F | 16 °C / 61 °F | 30 °C / 86 °F |
-| **Sulfur Caves** *(new)* | 25 °C / 77 °F | 21 °C / 70 °F | 31 °C / 88 °F |
+| Sulfur Caves | 25 °C / 77 °F | 21 °C / 70 °F | 31 °C / 88 °F |
 | Warm Ocean | 26 °C / 79 °F | 16 °C / 61 °F | 32 °C / 90 °F |
 | Jungle | 28 °C / 82 °F | 20 °C / 68 °F | 36 °C / 97 °F |
 | Savanna | 33 °C / 91 °F | 24 °C / 75 °F | 40 °C / 104 °F |
@@ -141,6 +146,9 @@ Versions follow **26.x.y**:
 ---
 
 ## Version History
+
+> [!NOTE]
+> **Old versions are archived.** Past versions such as 26.3, 26.4 and 26.5 are saved on Joshyman55's personal Google Drive as an archive. They aren't public downloads; the only official download is the current version on the `main` branch.
 
 ### 26.0 — Core Temp System
 **26.0 (March 28, 2026)**
@@ -218,7 +226,7 @@ Versions follow **26.x.y**:
 - Thirst bar JSON UI in progress: icon assets placed and data pipeline wired, currently blocked on a "Type not specified" error in `hud_screen.json`
 - Frost/heat screen overlays, Vector3 migration and activity-based heat generation not yet started
 - Starts the modern era; does not replace 26.4
-- Unit switch changed from `/function tempunit_c` / `/function tempunit_f` to `/function temp/celsius` / `/function temp/fahrenheit`
+- Unit switch changed from `/function tempunit_c` / `tempunit_f` to `/function temp/celsius` / `temp/fahrenheit`
 
 **26.5.1 (September 19, 2026)**
 - Added chat commands for the unit toggle; `/function` commands stay as the stand-in until `chatSend` reaches the stable API
@@ -252,9 +260,18 @@ Versions follow **26.x.y**:
 - Player data is fully cleaned up when a player leaves
 - Script errors are reported at most once every 5 seconds instead of flooding the screen
 
+**26.5.6 (December 2026) — Ice Caves**
+
+*New*
+- **Ice Caves** biome (from Minecraft's Deep Freeze drop): −5 °C / 23 °F (range −10 to −1 °C / 14–30 °F), cold family, normal humidity
+- Ice Caves keep a steady temperature underground, like the other cave biomes
+
+*Changes*
+- Snowy, Frozen and End biomes now count as one "frozen" family when you respawn, so dying in one and respawning in another restores your temperature
+
 ### 26.6 — In Development
 
-Work on the next major update has started. Features and release notes will be posted here when 26.6 is released. Until then, 26.5.5 is the current version.
+Work on the next major update has started. Features and release notes will be posted here when 26.6 is released. Until then, 26.5.6 is the current version.
 
 ---
 
