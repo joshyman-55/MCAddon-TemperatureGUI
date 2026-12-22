@@ -1,6 +1,10 @@
-# TemperatureGUI — Minecraft Bedrock Temperature Addon
+# TemperatureGUI
 
-**By Joshyman55** · Current version: **26.5.5** · Script API `@minecraft/server` 2.10.0
+> [!CAUTION]
+> **You're on the `26.5` branch, an old version kept only as a record.** 26.5 was the Core Redesign + Thirst Update, and its last release was 26.5.10 (Ice Caves). It's no longer updated or supported, so don't download or install anything from this branch. To play TemperatureGUI, switch to the `main` branch.
+
+> [!WARNING]
+> **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including old version branches like `26.4` and `26.5`, which are outdated and no longer supported, and the `26.6` development branch, which can be unfinished or broken. The `main` branch always has the current official release.
 
 TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
@@ -214,7 +218,7 @@ Versions follow **26.x.y**:
 - Thirst bar JSON UI in progress: icon assets placed and data pipeline wired, currently blocked on a "Type not specified" error in `hud_screen.json`
 - Frost/heat screen overlays, Vector3 migration and activity-based heat generation not yet started
 - Starts the modern era; does not replace 26.4
-- Unit switch changed from `/function tempunit_c` / `tempunit_f` to `/function temp/celsius` / `temp/fahrenheit`
+- Unit switch changed from `/function tempunit_c` / `/function tempunit_f` to `/function temp/celsius` / `/function temp/fahrenheit`
 
 **26.5.1 (September 19, 2026)**
 - Added chat commands for the unit toggle; `/function` commands stay as the stand-in until `chatSend` reaches the stable API

@@ -44,7 +44,7 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
     const biomeKey = getBiomeKey(player, lastBiomeKey);
     const biome = BIOME_DATA[biomeKey] ?? BIOME_DATA.plains;
     const isSpecialDim = biomeKey === "nether" || biomeKey === "end";
-    const CAVE_BIOMES = ["sulfur", "lush", "dripstone", "deepdark"];
+    const CAVE_BIOMES = ["sulfur", "lush", "dripstone", "deepdark", "icecaves"];
     let isCave = false;
     if (CAVE_BIOMES.includes(biomeKey)) {
         try {
@@ -232,7 +232,7 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
                     hot: ["desert", "badlands", "savanna", "jungle", "nether"],
                     warm: ["beach", "warmocean", "swamp", "cherry", "birch", "forest", "darkforest", "mushroom", "lush", "sulfur"],
                     neutral: ["plains", "ocean", "dripstone", "deepdark", "dappled"],
-                    cold: ["taiga", "hills", "pale"],
+                    cold: ["taiga", "hills", "pale", "icecaves"],
                     frozen: ["snowy", "frozen", "end"],
                 };
 

@@ -6,6 +6,7 @@
 export const BIOME_DATA = {
     frozen: { default: -18, min: -30, max: -10 },
     snowy: { default: -10, min: -20, max: -2 },
+    icecaves: { default: -5, min: -10, max: -1},
     desert: { default: 42, min: 38, max: 56 },
     badlands: { default: 35, min: 26, max: 44 },
     beach: { default: 22, min: 16, max: 30 },
@@ -30,4 +31,5 @@ export const BIOME_DATA = {
     forest: { default: 13, min: 4, max: 20 },
     hills: { default: 8, min: -2, max: 16 },
     plains: { default: 12, min: 5, max: 22 },
+    
 };
