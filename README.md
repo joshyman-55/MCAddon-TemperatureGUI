@@ -1,6 +1,6 @@
 # TemperatureGUI — Minecraft Bedrock Temperature Addon
 
-**By Joshyman55** · Current version: **26.5.10** · Script API `@minecraft/server` 2.10.0
+**By Joshyman55** · Current version: **26.5.6** · Script API `@minecraft/server` 2.10.0
 
 TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
@@ -51,7 +51,7 @@ There are two ways to run each command. Both do the same thing.
 
 Get the `.mcaddon` from the **`main`** branch only (see the warning at the top).
 
-1. Double-click `TemperatureGUI_26.5.10.mcaddon`. Minecraft imports both packs.
+1. Double-click `TemperatureGUI_26.5.6.mcaddon`. Minecraft imports both packs.
 2. In your world settings, turn on the **Temperature System BP** and **Temperature System RP**.
 3. Under **Experiments**, turn on **Beta APIs** for the `;temp` / `;time` chat commands, or turn on **cheats** to use the `/function` commands instead.
 
@@ -223,7 +223,7 @@ Versions follow **26.x.y**:
 - Thirst bar JSON UI in progress: icon assets placed and data pipeline wired, currently blocked on a "Type not specified" error in `hud_screen.json`
 - Frost/heat screen overlays, Vector3 migration and activity-based heat generation not yet started
 - Starts the modern era; does not replace 26.4
-- Unit switch changed from `/function tempunit_c` / `/function tempunit_f` to `/function temp/celsius` / `/function temp/fahrenheit`
+- Unit switch changed from `/function tempunit_c` / `tempunit_f` to `/function temp/celsius` / `temp/fahrenheit`
 
 **26.5.1 (September 19, 2026)**
 - Added chat commands for the unit toggle; `/function` commands stay as the stand-in until `chatSend` reaches the stable API
@@ -257,7 +257,7 @@ Versions follow **26.x.y**:
 - Player data is fully cleaned up when a player leaves
 - Script errors are reported at most once every 5 seconds instead of flooding the screen
 
-**26.5.10 (December 18, 2026) — Ice Caves**
+**26.5.6 (December 2026) — Ice Caves**
 
 *New*
 - **Ice Caves** biome (from Minecraft's Deep Freeze drop): −5 °C / 23 °F (range −10 to −1 °C / 14–30 °F), cold family, normal humidity
@@ -268,7 +268,7 @@ Versions follow **26.x.y**:
 
 ### 26.6 — In Development
 
-Work on the next major update has started. Features and release notes will be posted here when 26.6 is released. Until then, 26.5.10 is the current version.
+Work on the next major update has started. Features and release notes will be posted here when 26.6 is released. Until then, 26.5.6 is the current version.
 
 ---
 
