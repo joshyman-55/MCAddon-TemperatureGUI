@@ -25,72 +25,139 @@ const MODE_ICON = { cool: "\uE003", heat: "\uE004", fan: "\uE005", dry: "\uE006"
 const REMOTE_AC_PROP = "tempgui:ac";    // which AC it's paired with (the AC's key)
 const REMOTE_UNIT_PROP = "tempgui:unit"; // "C", "F" or "P"
 
-const AC_RADIUS = 0;          // TODO: blocks from the AC
-const AC_STRENGTH = 0;        // TODO: 0–1, how far toward the setpoint
-const AC_INDOORS_ONLY = true; // TODO: decide
+const AC_RADIUS = 8;          // blocks from the AC
+const AC_STRENGTH = 0.8;      // 0–1, how far toward the setpoint
+const AC_INDOORS_ONLY = true; // decide
 
 // ── Saved AC list ─────────────────────────────────────────────────────────────
 // { "dimension|x|y|z": { on: true, palmer: 44, mode: "cool" } }
 let acs = {};
 
 function keyOf(dimensionId, loc) {
-    // TODO: build the "dimension|x|y|z" key
+    return `${dimensionId}|${loc.x}|${loc.y}|${loc.z}`;
 }
 
 function loadACs() {
-    // TODO: read SAVE_KEY from world dynamic properties into acs ({} if missing or broken)
-    // TODO: give any AC without a mode the mode "cool"
+    try {
+        acs = JSON.parse(world.getDynamicProperty(SAVE_KEY) ?? "{}");
+    } catch (e) {
+        acs = {};
+    }
+    for (const ac of Object.values(acs)) {
+        if (!MODES.includes(ac.mode)) {
+            ac.mode = "cool"; // default if the mode is missing or invalid
+        }
+    }
 }
 
 function saveACs() {
-    // TODO: write acs to SAVE_KEY as JSON (warn in the console if it fails)
+    try {
+        world.setDynamicProperty(SAVE_KEY, JSON.stringify(acs));
+    } catch (e) {
+        console.warn(`[TempGUI] Couldn't save ACs: ${e}`);
+    }
 }
 
 world.afterEvents.worldLoad.subscribe(loadACs);
 
 // The AC block at a saved key, or undefined if it's gone or not loaded
 function getACBlock(key) {
-    // TODO: split the key into dimension, x, y, z and get that block
-    // TODO: return it only if it's still AC_ID (undefined if not, or if it errors)
+    try {
+        const [dimId, x, y, z] = key.split("|");
+        const block = world.getDimension(dimId).getBlock({ x: +x, y: +y, z: +z });
+        return block?.typeId === AC_ID ? block : undefined;
+    } catch (e) {
+        return undefined;
+    }
 }
 
 // ── AC display (mode icon on the mini-split) ──────────────────────────────────
 function updateDisplay(key) {
-    // TODO: get the AC block; stop if it's gone
-    // TODO: set the MODE_STATE block state to the AC's mode, or "off" when it's off
+    const ac = acs[key];
+    const block = getACBlock(key);
+    if (!ac || !block) {
+        return;
+    }
+    block.setPermutation(block.permutation.withState(MODE_STATE, ac.on ? ac.mode : "off"));
 }
 
 // ── Remote helpers ────────────────────────────────────────────────────────────
 // The remote in the player's main hand, or undefined
 function getHeldRemote(player) {
-    // TODO: get the main-hand item (minecraft:equippable) and return it if it's REMOTE_ID
+    const item = player.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Mainhand);
+    return item?.typeId === REMOTE_ID ? item : undefined;
 }
 
 // Item changes only stick after you put the item back in the hand
 function saveHeldRemote(player, item) {
-    // TODO: put the item back in the player's main hand
+    player.getComponent("minecraft:equippable").setEquipment(EquipmentSlot.Mainhand, item);
 }
 
 // ── Remote screen ─────────────────────────────────────────────────────────────
 function openRemote(player) {
-    // TODO: get the held remote; stop if there isn't one
-    // TODO: read REMOTE_AC_PROP; if missing, tell the player to use the remote on an AC to pair it
-    // TODO: if the AC is gone (no entry or no block), tell the player and stop
+    const remote = getHeldRemote(player);
+    if (!remote) {
+        return;
+    }
+    const key = remote.getDynamicProperty(REMOTE_AC_PROP);
+    if (typeof key !== "string") {
+        player.sendMessage("§e[TempGUI] Use the remote on an AC to pair it.");
+        return;
+    }
+    const ac = acs[key];
+    if (!ac || !getACBlock(key)) {
+        player.sendMessage("§c[TempGUI] The paired AC is gone or too far away. Pair the remote again.");
+        return;
+    }
 
-    // TODO: unit = REMOTE_UNIT_PROP on the remote ("C" if missing; "C" if it's "P" and the player isn't a technician)
-    // TODO: ActionFormData: title "AC Remote", body with the mode (icon + name, or OFF) and the setpoint
-    // TODO: buttons in this order: Up, Down, Enter temperature, Mode, Unit, Power
+    let unit = remote.getDynamicProperty(REMOTE_UNIT_PROP) ?? "C";
+    if (unit === "P" && !isTechnician(player)) {
+        unit = "C";
+    }
+    const status = ac.on ? `${MODE_ICON[ac.mode]} ${MODE_NAME[ac.mode]}` : "§7OFF";
+    const form = new ActionFormData()
+        .title("AC Remote")
+        .body(`${status}§r\nSet: §b${formatSetpoint(ac.palmer, unit)}`)
+        .button("▲ Up")
+        .button("▼ Down")
+        .button("Enter temperature")
+        .button(`Mode: ${MODE_NAME[ac.mode]}`)
+        .button(`Unit: ${unit}`)
+        .button(ac.on ? "POWER: ON" : "POWER: OFF");
 
-    // TODO: show the form; stop if it was closed
-    // TODO: 0 Up / 1 Down → stepSetpoint(ac.palmer, unit, +1 / -1)
-    // TODO: 2 → openEnterTemp(player, key, unit) and stop (it reopens the remote itself)
-    // TODO: 3 → next mode in MODES;  4 → nextUnit, save it on the remote;  5 → toggle ac.on
-    // TODO: then saveACs, updateDisplay, and reopen the remote (system.run)
+    form.show(player).then(res => {
+        if (!res || res.selection === undefined) {
+            return;
+        }
+        switch (res.selection) {
+            case 0: ac.palmer = stepSetpoint(ac.palmer, unit, +1);
+            break;
+            case 1: ac.palmer = stepSetpoint(ac.palmer, unit, -1);
+            break;
+            case 2: openEnterTemp(player, key, unit);
+            return;
+            case 3: ac.mode = MODES[(MODES.indexOf(ac.mode) + 1) % MODES.length];
+            break;
+            case 4: {
+                const held = getHeldRemote(player);
+                if (held) {
+                    held.setDynamicProperty(REMOTE_UNIT_PROP, nextUnit(unit, player));
+                    saveHeldRemote(player, held);
+                }
+                break;
+            }
+            case 5: ac.on = !ac.on;
+            break;
+        }
+        saveACs();
+        updateDisplay(key);
+        openRemote(player);
+    }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`)); // Stopped here
 }
 
 // "Enter temperature" — type an exact setpoint
 function openEnterTemp(player, key, unit) {
-    // TODO: ModalFormData with one text field labelled with rangeText(unit)
+    // TODO: ModalFormData with one text field labelled with rangeText(unit) 
     // TODO: parseSetpoint the answer; if null, tell the player it's out of range
     // TODO: otherwise save it to the AC; then saveACs and reopen the remote
 }
