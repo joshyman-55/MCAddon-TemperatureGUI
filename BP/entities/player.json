@@ -5,7 +5,15 @@
 			"identifier": "minecraft:player",
 			"spawn_category": "creature",
 			"is_spawnable": false,
-			"is_summonable": false
+			"is_summonable": false,
+			"properties": {
+				"tempgui:weather": {
+					"type": "int",
+					"range": [0, 3],
+					"default": 0,
+					"client_sync": false
+				}
+			}
 		},
 		"component_groups": {
 			"minecraft:add_raid_omen": {
@@ -180,6 +188,27 @@
 			}
 		},
 		"events": {
+			"tempgui:check_weather": {
+				"sequence": [
+					{
+						"filters": { "test": "weather", "operator": "==", "value": "clear" },
+						"set_property": { "tempgui:weather": 1 }
+					},
+					{
+						"filters": {
+							"all_of": [
+								{ "test": "weather", "operator": "!=", "value": "clear" },
+								{ "test": "weather", "operator": "!=", "value": "thunderstorm" }
+							]
+						},
+						"set_property": { "tempgui:weather": 2 }
+					},
+					{
+						"filters": { "test": "weather", "operator": "==", "value": "thunderstorm" },
+						"set_property": { "tempgui:weather": 3 }
+					}
+				]
+			},
 			"minecraft:gain_raid_omen": {
 				"add": {
 					"component_groups": [

@@ -40,16 +40,24 @@ world.afterEvents.worldLoad.subscribe(() => {
   const playerRestoreDone = new Set();
   const playerLastWeather = new Map();
   const playerSleepResetDay = new Map(); // one sleep temp-reset per night per player
-  // ── World weather tracking — tracked via the weatherChange event, and
-  // seeded once at world load if dimension.getWeather() is available on this
-  // game version (if not, it stays "clear" until the first weather change).
+  // ── World weather tracking (fixed in 26.5.7) ──────────────────────────────────
+  // dimension.getWeather() is beta-only, and the weatherChange event doesn't fire
+  // when players sleep through rain (MCPE-238521) or on /toggledownfall. So the
+  // real weather is checked once per second with a filter in entities/player.json.
+  // The event below is only a backup if another addon replaces player.json.
   let currentWorldWeather = "clear";
-  try {
-    const w0 = world.getDimension("overworld").getWeather();
-    currentWorldWeather = w0 === "Thunder" ? "thunder"
-      : w0 === "Rain" ? "rain"
-      : "clear";
-  } catch { /* getWeather unavailable — stays "clear" until first weatherChange */ }
+  const WEATHER_VALUES = { 1: "clear", 2: "rain", 3: "thunder" }; // tempgui:weather
+
+  function readWeather(player) {
+    if (player.dimension.id !== "minecraft:overworld") return currentWorldWeather;
+    try {
+      const checked = WEATHER_VALUES[player.getProperty("tempgui:weather")];
+      if (checked) currentWorldWeather = checked;
+      player.triggerEvent("tempgui:check_weather"); // result is read next second
+    } catch { /* player.json replaced by another addon — use the event value */ }
+    return currentWorldWeather;
+  }
+
   try {
     world.afterEvents.weatherChange.subscribe((event) => {
       const w = event.newWeather;
@@ -469,7 +477,7 @@ world.afterEvents.worldLoad.subscribe(() => {
         const uv = playerUV.get(player.id);
         const lastBiome = playerLastBiome.get(player.id);
 
-        const result = calculateTemperature(player, simTemp, uv, lastBiome, time, currentWorldWeather);
+        const result = calculateTemperature(player, simTemp, uv, lastBiome, time, readWeather(player));
 
         playerTemp.set(player.id, result.newTemp);
         playerUV.set(player.id, result.newUV);
@@ -686,8 +694,8 @@ world.afterEvents.worldLoad.subscribe(() => {
       `§d[DEBUG] Grace: ${playerRespawnGrace.get(player.id) ?? 0} | ` +
       `PreDeath: ${preDeathData ? `${Math.round(preDeathData.temp)}°C (${preDeathData.biome})` : "none"}`
     );
-    let rawWeather = "error";
-    try { rawWeather = player.dimension.getWeather(); } catch (e) { rawWeather = `ERROR: ${e}`; }
+    let rawWeather = "error"; // 1 = clear, 2 = rain, 3 = thunder, 0/undefined = check not running
+    try { rawWeather = player.getProperty("tempgui:weather"); } catch (e) { rawWeather = `ERROR: ${e}`; }
     player.sendMessage(
       `§e[DEBUG] rawWeather: ${rawWeather} | stored: ${playerLastWeather.get(player.id) ?? "null"}`
     );
