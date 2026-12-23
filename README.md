@@ -1,6 +1,6 @@
 # TemperatureGUI — Minecraft Bedrock Temperature Addon
 
-**By Joshyman55** · Current version: **26.5.6** · Script API `@minecraft/server` 2.10.0
+**By Joshyman55** · Current version: **26.5.7** · Script API `@minecraft/server` 2.10.0
 
 TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
@@ -51,7 +51,7 @@ There are two ways to run each command. Both do the same thing.
 
 Get the `.mcaddon` from the **`main`** branch only (see the warning at the top).
 
-1. Double-click `TemperatureGUI_26.5.6.mcaddon`. Minecraft imports both packs.
+1. Double-click `TemperatureGUI_26.5.7.mcaddon`. Minecraft imports both packs.
 2. In your world settings, turn on the **Temperature System BP** and **Temperature System RP**.
 3. Under **Experiments**, turn on **Beta APIs** for the `;temp` / `;time` chat commands, or turn on **cheats** to use the `/function` commands instead.
 
@@ -135,10 +135,10 @@ Versions follow **26.x.y**:
 
 - **x** changes for a **major feature** (e.g. 26.5 → 26.6)
 - **y jumps to .5** for a **minor feature** added to the same version (e.g. 26.5.2 → 26.5.5)
-- **y +1** for **bug fixes only** (e.g. 26.5.5 → 26.5.6); fixes may go past .9 if needed
+- **y +1** for **bug fixes only** (e.g. 26.5.6 → 26.5.7); fixes may go past .9 if needed
 - Skipped numbers (like 26.5.3–26.5.4) stay unused
 
-**This scheme applies from 26.5 onward.** Earlier releases, including 26.5.1 and 26.5.2, were numbered before the scheme was set, so some of them include new features under a "+1" number.
+**This scheme applies from 26.5 onward.** Earlier releases, including 26.5.1 and 26.5.2, were numbered before the scheme was set, so some of them include new features under a "+1" number. 26.5.6 (Ice Caves) is also an exception: it added a new biome under a "+1" number.
 
 ---
 
@@ -266,9 +266,14 @@ Versions follow **26.x.y**:
 *Changes*
 - Snowy, Frozen and End biomes now count as one "frozen" family when you respawn, so dying in one and respawning in another restores your temperature
 
+**26.5.7 (December 23, 2026)**
+- Fixed the HUD showing Clear when you join a world while it's raining
+- Fixed the HUD staying on Rain or Thunder after sleeping through a storm or using `/toggledownfall`
+- Fixed temperature and humidity following the wrong weather in those cases
+
 ### 26.6 — In Development
 
-Work on the next major update has started. Features and release notes will be posted here when 26.6 is released. Until then, 26.5.6 is the current version.
+Work on the next major update has started. Features and release notes will be posted here when 26.6 is released. Until then, 26.5.7 is the current version.
 
 ---
 
