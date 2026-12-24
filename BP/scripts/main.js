@@ -469,7 +469,7 @@ world.afterEvents.worldLoad.subscribe(() => {
         if (hasF) playerUseFahrenheit.set(player.id, true);
         else if (hasC) playerUseFahrenheit.set(player.id, false);
         if (player.hasTag(PALMER_TAG) && !isTechnician(player)) {
-          playerUsePalmer.set(player.id, true);
+          player.removeTag(PALMER_TAG);
         }
 
         const timeTagMil = player.hasTag("timemil");

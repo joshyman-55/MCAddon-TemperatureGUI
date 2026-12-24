@@ -142,10 +142,13 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
     let acMode = null;
     if (!inLava && !nearLava && !onFire && !onMagma && !inWater) {
         const ac = getACInfluence(player, indoors);
-        if (ac.mode === "cool" && target > ac.setC) {
-            target += (ac.setC - target) * ac.strength;
-        } else if (ac.mode === "heat" && target < ac.setC) {
-            target += (ac.setC - target) * ac.strength;
+        if (ac) {
+            acMode = ac.mode;
+            if (ac.mode === "cool" && target > ac.setC) {
+                target += (ac.setC - target) * ac.strength;
+            } else if (ac.mode === "heat" && target < ac.setC) {
+                target += (ac.setC - target) * ac.strength;
+            }
         }
     }
 
