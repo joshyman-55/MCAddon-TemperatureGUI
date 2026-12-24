@@ -151,30 +151,75 @@ function openRemote(player) {
         }
         saveACs();
         updateDisplay(key);
-        openRemote(player);
+        system.run(() => openRemote(player));
     }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`)); // Stopped here
 }
 
 // "Enter temperature" — type an exact setpoint
 function openEnterTemp(player, key, unit) {
-    // TODO: ModalFormData with one text field labelled with rangeText(unit) 
-    // TODO: parseSetpoint the answer; if null, tell the player it's out of range
-    // TODO: otherwise save it to the AC; then saveACs and reopen the remote
+    const ac = acs[key];
+    if (!ac) {
+        return;
+    }
+    const form = new ModalFormData()
+        .title("Enter Temperature")
+        .textField(`Temperature (${rangeText(unit)})`, "e.g. 22", { defaultValue: "" });
+
+        form.show(player).then(res => {
+            if (!res.canceled && res.formValues) {
+                const p = parseSetpoint(res.formValues[0], unit);
+                if (p === null) {
+                    player.sendMessage(`§c[TempGUI] Enter a number from ${rangeText(unit)}.`);
+                } else {
+                    ac.palmer = p;
+                }
+                saveACs();
+            }
+            system.run(() => openRemote(player));
+        }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
 }
 
 // ── AC block component ────────────────────────────────────────────────────────
 const ACComponent = {
     onPlace(e) {
-        // TODO: add the AC to acs (on, DEFAULT_P, mode "cool") and save
+        if (e.previousBlock?.type?.id === AC_ID) {
+            return;
+        }
+        acs[keyOf(e.dimension.id, e.block.location)] = {
+            on: true,
+            palmer: DEFAULT_P,
+            mode: "cool"
+        };
+        saveACs();
     },
 
     onPlayerBreak(e) {
-        // TODO: remove the AC from acs and save
+        delete acs[keyOf(e.dimension.id, e.block.location)];
+        saveACs();
     },
 
     onPlayerInteract(e) {
-        // TODO: holding the remote → save this AC's key on the remote (REMOTE_AC_PROP), put it back, say "paired"
-        // TODO: not holding it → hint: "Use an AC remote to control this unit."
+        const player = e.player;
+        if (!player) {
+            return;
+        }
+        const key = keyOf(e.dimension.id, e.block.location);
+        const remote = getHeldRemote(player);
+        if (remote) {
+            if (!acs[key]) {
+                acs[key] = {
+                    on: true,
+                    palmer: DEFAULT_P,
+                    mode: "cool"
+                };
+                saveACs();
+            }
+            remote.setDynamicProperty(REMOTE_AC_PROP, key);
+            saveHeldRemote(player, remote);
+            player.sendMessage("§b[TempGUI] Remote paired with this AC.");
+        } else {
+            player.sendMessage("§7[TempGUI] Use an AC remote to control this unit.");
+        }
     },
 
     onTick(e) {
@@ -185,7 +230,8 @@ const ACComponent = {
 // ── Remote item component ─────────────────────────────────────────────────────
 const RemoteComponent = {
     onUse(e) {
-        // TODO: open the remote screen for e.source (use system.run)
+        const player = e.source;
+        system.run(() => openRemote(player));
     },
 };
 
@@ -197,9 +243,50 @@ system.beforeEvents.startup.subscribe(({ blockComponentRegistry, itemComponentRe
 // ── Used by tempCalculator.js ─────────────────────────────────────────────────
 // Returns { setC, strength, mode } for the nearest running AC in range, or null.
 export function getACInfluence(player, indoors) {
-    // TODO: skip if outdoors (when AC_INDOORS_ONLY)
-    // TODO: find the nearest running AC in the same dimension within AC_RADIUS
-    // TODO: skip and remove entries whose block is no longer tempgui:ac
-    // TODO: return { setC, strength, mode } or null
-    return null;
+    if (AC_INDOORS_ONLY && !indoors) {
+        return null;
+    }
+
+    const dimension = player.dimension;
+    const p = player.location;
+    let best = null;
+    let bestDist = Infinity;
+
+    for (const [key, ac] of Object.entries(acs)) {
+        if (!ac.on) {
+            continue;
+        }
+        const [dimId, xs, ys, zs] = key.split("|");
+        if (dimId !== dimension.id) {
+            continue;
+        }
+        
+        const x = +xs, y = +ys, z = +zs;
+        const dist = Math.hypot(p.x - (x + 0.5), p.y - y, p.z - (z + 0.5));
+        if (dist > AC_RADIUS || dist >= bestDist)  {
+            continue;
+        }
+        
+        let block;
+        try {
+            block = dimension.getBlock({ x, y, z });
+        } catch (e) {
+            continue;
+        }
+        if (!block) {
+            continue;
+        }
+        if (block.typeId !== AC_ID) {
+            delete acs[key];
+            saveACs();
+            continue;
+        }
+        best = ac;
+        bestDist = dist;
+    }
+    return best ? {
+        setC: fromPalmer(best.palmer),
+        strength: AC_STRENGTH,
+        mode: best.mode
+    } : null;
 }
