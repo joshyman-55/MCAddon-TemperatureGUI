@@ -1,20 +1,33 @@
 // ── hvac.js ───────────────────────────────────────────────────────────────────
 // 26.6 — Mini-split air conditioner (tempgui:ac) and its remote (tempgui:ac_remote).
-//   AC block:  saved list of ACs, mode shown on the AC's display, hint when tapped.
+//   AC block:  saved list of ACs, mode and temperature on the display, air and hum.
+//   Condenser: outdoor unit (tempgui:condenser). One per AC, needs open sky.
 //   Remote:    use it on an AC to pair; use it in the air to open the remote screen
 //              (▲ ▼, enter a number, mode, °C/°F, power).
 // Imported by: main.js (registers the components), tempCalculator.js (getACInfluence)
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { world, system, EquipmentSlot } from "@minecraft/server";
+import { world, system, EquipmentSlot, MolangVariableMap } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import {
-    fromPalmer, isTechnician, DEFAULT_P,
+    fromPalmer, toFahrenheit, isTechnician, DEFAULT_P,
     nextUnit, formatSetpoint, stepSetpoint, parseSetpoint, rangeText
 } from "./units.js";
 
 const AC_ID = "tempgui:ac";
 const REMOTE_ID = "tempgui:ac_remote";
+
+// Condenser (outdoor unit)
+const CONDENSER_ID = "tempgui:condenser";
+const RUNNING_STATE = "tempgui:running";  // block state in condenser.json
+const LINE_LENGTH = 32;                   // max blocks between AC and condenser
+const CONDENSER_SOUND = "tempgui.condenser";
+const CONDENSER_VOLUME = 0.8;
+const CONDENSER_TEXT = {                  // extra line on the remote screen
+    ok: "",
+    none: "\n§cNo condenser: only Fan works",
+    blocked: "\n§cCondenser needs open sky"
+};
 const SAVE_KEY = "tempgui:acs";
 const MODE_STATE = "tempgui:mode";              // block state in ac.json
 const MODES = ["cool", "heat", "fan", "dry"];   // Mode button order
@@ -28,6 +41,29 @@ const REMOTE_UNIT_PROP = "tempgui:unit"; // "C", "F" or "P"
 const AC_RADIUS = 8;          // blocks from the AC
 const AC_STRENGTH = 0.8;      // 0–1, how far toward the setpoint
 const AC_INDOORS_ONLY = true; // decide
+
+// Air and hum while the AC is on
+const AIR_PARTICLE = "tempgui:ac_air";  // RP/particles/ac_air.json
+const AIR_COLOR = {                     // red, green, blue from 0 to 1
+    cool: { red: 0.60, green: 0.85, blue: 1.00 },
+    heat: { red: 1.00, green: 0.55, blue: 0.25 },
+    fan:  { red: 1.00, green: 1.00, blue: 1.00 },
+    dry:  { red: 0.95, green: 0.90, blue: 0.60 }
+};
+const FRONT = {                         // which way the AC faces
+    north: { x: 0, z: -1 },
+    south: { x: 0, z: 1 },
+    west:  { x: -1, z: 0 },
+    east:  { x: 1, z: 0 }
+};
+const HUM_SOUND = {                     // names from sound_definitions.json
+    cool: "tempgui.ac_cool",
+    heat: "tempgui.ac_heat",
+    fan:  "tempgui.ac_fan",
+    dry:  "tempgui.ac_cool"
+};
+const HUM_VOLUME = 0.6;
+const HUM_SECONDS = 4;                  // matches the sound files, don't change
 
 // ── Saved AC list ─────────────────────────────────────────────────────────────
 // { "dimension|x|y|z": { on: true, palmer: 44, mode: "cool" } }
@@ -71,6 +107,31 @@ function getACBlock(key) {
     }
 }
 
+// ── Condenser checks ──────────────────────────────────────────────────────────
+// "ok", "none" (not linked or gone) or "blocked" (something above it)
+function condenserStatus(ac) {
+    if (!ac.condenser) {
+        return "none";
+    }
+    try {
+        const [dimId, x, y, z] = ac.condenser.split("|");
+        const dimension = world.getDimension(dimId);
+        const block = dimension.getBlock({ x: +x, y: +y, z: +z });
+        if (block?.typeId !== CONDENSER_ID) {
+            return "none";
+        }
+        const top = dimension.getTopmostBlock({ x: +x, z: +z });
+        return top && top.location.y > +y ? "blocked" : "ok";
+    } catch (e) {
+        return "none";
+    }
+}
+
+// Fan mode only needs the indoor unit; everything else needs the condenser
+function canRun(ac) {
+    return ac.mode === "fan" || condenserStatus(ac) === "ok";
+}
+
 // ── AC display (mode icon on the mini-split) ──────────────────────────────────
 function updateDisplay(key) {
     const ac = acs[key];
@@ -78,7 +139,15 @@ function updateDisplay(key) {
     if (!ac || !block) {
         return;
     }
-    block.setPermutation(block.permutation.withState(MODE_STATE, ac.on ? ac.mode : "off"));
+    const c = fromPalmer(ac.palmer);
+    const useF = ac.unit === "F";
+    const shown = useF ? Math.round(toFahrenheit(c)) : Math.floor(c);
+
+    block.setPermutation(block.permutation
+        .withState(MODE_STATE, ac.on ? ac.mode : "off")
+        .withState("tempgui:tens", Math.floor(shown / 10))
+        .withState("tempgui:ones", shown % 10)
+        .withState("tempgui:half", !useF && c % 1 !== 0));
 }
 
 // ── Remote helpers ────────────────────────────────────────────────────────────
@@ -117,7 +186,7 @@ function openRemote(player) {
     const status = ac.on ? `${MODE_ICON[ac.mode]} ${MODE_NAME[ac.mode]}` : "§7OFF";
     const form = new ActionFormData()
         .title("AC Remote")
-        .body(`${status}§r\nSet: §b${formatSetpoint(ac.palmer, unit)}`)
+        .body(`${status}§r\nSet: §b${formatSetpoint(ac.palmer, unit)}${CONDENSER_TEXT[condenserStatus(ac)]}`)
         .button("▲ Up")
         .button("▼ Down")
         .button("Enter temperature")
@@ -146,13 +215,16 @@ function openRemote(player) {
                 }
                 break;
             }
-            case 5: ac.on = !ac.on;
-            break;
+            case 5:
+                ac.on = !ac.on;
+                player.playSound("tempgui.ac_beep");
+                break;
         }
+        ac.unit = getHeldRemote(player)?.getDynamicProperty(REMOTE_UNIT_PROP) ?? "C";
         saveACs();
         updateDisplay(key);
         system.run(() => openRemote(player));
-    }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`)); // Stopped here
+    }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
 }
 
 // "Enter temperature" — type an exact setpoint
@@ -165,18 +237,42 @@ function openEnterTemp(player, key, unit) {
         .title("Enter Temperature")
         .textField(`Temperature (${rangeText(unit)})`, "e.g. 22", { defaultValue: "" });
 
-        form.show(player).then(res => {
-            if (!res.canceled && res.formValues) {
-                const p = parseSetpoint(res.formValues[0], unit);
-                if (p === null) {
-                    player.sendMessage(`§c[TempGUI] Enter a number from ${rangeText(unit)}.`);
-                } else {
-                    ac.palmer = p;
-                }
-                saveACs();
+    form.show(player).then(res => {
+        if (!res.canceled && res.formValues) {
+            const p = parseSetpoint(res.formValues[0], unit);
+            if (p === null) {
+                player.sendMessage(`§c[TempGUI] Enter a number from ${rangeText(unit)}.`);
+            } else {
+                ac.palmer = p;
+                ac.unit = unit;
+                updateDisplay(key);
             }
-            system.run(() => openRemote(player));
-        }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
+            saveACs();
+        }
+        system.run(() => openRemote(player));
+    }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
+}
+
+// ── Air particles ─────────────────────────────────────────────────────────────
+function blowAir(block, mode) {
+    const facing = block.permutation.getState("minecraft:block_face")
+        ?? block.permutation.getState("minecraft:cardinal_direction");
+    const front = FRONT[facing];
+    if (!front) {
+        return;
+    }
+    const vars = new MolangVariableMap();
+    vars.setVector3("variable.dir", { x: front.x, y: -0.6, z: front.z });
+    vars.setColorRGB("variable.color", AIR_COLOR[mode]);
+
+    const c = block.center();
+    for (let i = -2; i <= 2; i++) {
+        block.dimension.spawnParticle(AIR_PARTICLE, {
+            x: c.x + front.x * 0.1 + front.z * i * 0.35,
+            y: c.y - 0.15,
+            z: c.z + front.z * 0.1 + front.x * i * 0.35
+        }, vars);
+    }
 }
 
 // ── AC block component ────────────────────────────────────────────────────────
@@ -216,15 +312,106 @@ const ACComponent = {
             }
             remote.setDynamicProperty(REMOTE_AC_PROP, key);
             saveHeldRemote(player, remote);
-            player.sendMessage("§b[TempGUI] Remote paired with this AC.");
+            player.sendMessage(acs[key].condenser
+                ? "§b[TempGUI] Remote paired with this AC."
+                : "§b[TempGUI] Remote paired. Now use it on a condenser to link them.");
         } else {
             player.sendMessage("§7[TempGUI] Use an AC remote to control this unit.");
         }
     },
 
     onTick(e) {
-        // Optional: particles or a hum sound while the AC is on
+        const ac = acs[keyOf(e.dimension.id, e.block.location)];
+        if (!ac?.on || !canRun(ac)) {
+            return;
+        }
+        try {
+            blowAir(e.block, ac.mode);
+            const second = Math.floor(system.currentTick / 20);
+            if (second % HUM_SECONDS === 0) {
+                e.dimension.playSound(HUM_SOUND[ac.mode], e.block.center(), {
+                    volume: HUM_VOLUME
+                });
+            }
+        } catch (err) {
+            // chunk unloaded: skip this second
+        }
     },
+};
+
+// ── Condenser block component ─────────────────────────────────────────────────
+const CondenserComponent = {
+    onPlayerInteract(e) {
+        const player = e.player;
+        if (!player) {
+            return;
+        }
+        const remote = getHeldRemote(player);
+        if (!remote) {
+            player.sendMessage("§7[TempGUI] Use a paired AC remote to link this condenser.");
+            return;
+        }
+        const acKey = remote.getDynamicProperty(REMOTE_AC_PROP);
+        const ac = acs[acKey];
+        if (!ac) {
+            player.sendMessage("§e[TempGUI] Use the remote on an AC first, then on this condenser.");
+            return;
+        }
+
+        const key = keyOf(e.dimension.id, e.block.location);
+        const usedBy = Object.keys(acs).find(k => acs[k].condenser === key);
+        if (usedBy && usedBy !== acKey) {
+            player.sendMessage("§c[TempGUI] This condenser already runs another AC.");
+            return;
+        }
+
+        const [dimId, x, y, z] = acKey.split("|");
+        const p = e.block.location;
+        const dist = Math.hypot(p.x - x, p.y - y, p.z - z);
+        if (dimId !== e.dimension.id || dist > LINE_LENGTH) {
+            player.sendMessage(`§c[TempGUI] Too far from the AC. The limit is ${LINE_LENGTH} blocks.`);
+            return;
+        }
+
+        ac.condenser = key;
+        saveACs();
+        player.sendMessage(condenserStatus(ac) === "blocked"
+            ? "§e[TempGUI] Condenser linked, but it needs open sky above it."
+            : "§b[TempGUI] Condenser linked to your AC.");
+    },
+
+    onPlayerBreak(e) {
+        const key = keyOf(e.dimension.id, e.block.location);
+        for (const ac of Object.values(acs)) {
+            if (ac.condenser === key) {
+                delete ac.condenser;
+            }
+        }
+        saveACs();
+    },
+
+    onTick(e) {
+        const key = keyOf(e.dimension.id, e.block.location);
+        const ac = Object.values(acs).find(a => a.condenser === key);
+        const running = !!ac && ac.on && ac.mode !== "fan" && canRun(ac);
+        try {
+            if (e.block.permutation.getState(RUNNING_STATE) !== running) {
+                e.block.setPermutation(e.block.permutation.withState(RUNNING_STATE, running));
+            }
+            if (!running) {
+                return;
+            }
+            blowAir(e.block, ac.mode === "heat" ? "cool" : "heat");
+            const second = Math.floor(system.currentTick / 20);
+            if (second % HUM_SECONDS === 0) {
+                e.dimension.playSound(CONDENSER_SOUND, e.block.center(), {
+                    volume: CONDENSER_VOLUME
+                });
+            }
+        } catch (err) {
+            // chunk unloaded: skip this second
+        }
+    }
 };
 
 // ── Remote item component ─────────────────────────────────────────────────────
@@ -237,6 +424,7 @@ const RemoteComponent = {
 
 system.beforeEvents.startup.subscribe(({ blockComponentRegistry, itemComponentRegistry }) => {
     blockComponentRegistry.registerCustomComponent(AC_ID, ACComponent);
+    blockComponentRegistry.registerCustomComponent(CONDENSER_ID, CondenserComponent);
     itemComponentRegistry.registerCustomComponent(REMOTE_ID, RemoteComponent);
 });
 
@@ -279,6 +467,9 @@ export function getACInfluence(player, indoors) {
         if (block.typeId !== AC_ID) {
             delete acs[key];
             saveACs();
+            continue;
+        }
+        if (!canRun(ac)) {
             continue;
         }
         best = ac;

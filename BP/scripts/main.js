@@ -25,6 +25,8 @@ import { getArmorTempModifier, getFireProtectionCap, getFrostWalkerCap } from ".
 import { isPlayerBurning } from "./hazardDetection.js";
 import { registerSnowballEffect } from "./snowballEffect.js";
 import { registerFireEnchantEffect } from "./fireEnchantsEffect.js";
+import "./hvac.js";
+import { usesPalmer, isTechnician, PALMER_TAG } from "./units.js";
 
 world.afterEvents.worldLoad.subscribe(() => {
   world.sendMessage("§a[TempGUI] v26.6.0 loaded!");
@@ -317,20 +319,23 @@ world.afterEvents.worldLoad.subscribe(() => {
           // ── ;temp ─────────────────────────────────────────────────────────
           if (isTemp) {
             if (msg === ";temp celsius") {
-              if (sender.hasTag("tempunit_c")) {
+              if (sender.hasTag("tempunit_c") && !sender.hasTag(PALMER_TAG)) {
                 sender.sendMessage("§bYou're already set to Celsius (°C).");
                 return;
               }
               sender.removeTag("tempunit_f");
+              sender.removeTag(PALMER_TAG);
               sender.addTag("tempunit_c");
               playerUseFahrenheit.set(sender.id, false);    // apply instantly, no 1s tick wait
               sender.sendMessage("§bTemperature unit set to Celsius (°C)");
             } else if (msg === ";temp fahrenheit") {
-              if (sender.hasTag("tempunit_f")) {
+              if (sender.hasTag("tempunit_f") && !sender.hasTag(PALMER_TAG)) {
                 sender.sendMessage("§6You're already set to Fahrenheit (°F).");
                 return;
               }
+
               sender.removeTag("tempunit_c");
+              sender.removeTag(PALMER_TAG);
               sender.addTag("tempunit_f");
               playerUseFahrenheit.set(sender.id, true);     // apply instantly
               sender.sendMessage("§6Temperature unit set to Fahrenheit (°F)");
@@ -429,25 +434,23 @@ world.afterEvents.worldLoad.subscribe(() => {
         const smoothDisplay = prevDisplay + (simTemp - prevDisplay) * 0.12;
         playerDisplayTemp.set(player.id, smoothDisplay);
 
-        const displayValue = useFahrenheit
-          ? Math.round(toFahrenheit(smoothDisplay))
-          : Math.round(smoothDisplay);
-        const unit = useFahrenheit ? "°F" : "°C";
+        const palmer = usesPalmer(player);
+        const toUnit = c => palmer ? c * 2 : useFahrenheit ? toFahrenheit(c) : c;
+
+        const displayValue = Math.round(toUnit(smoothDisplay));
+        const unit = palmer ? "°P" : useFahrenheit ? "°F" : "°C";
+
         const thirstDisplay = playerThirst.get(player.id) ?? THIRST_MAX;
 
         const humidityValue = playerHumidity.get(player.id) ?? 50;
         const contactHeatValue = playerContactHeat.get(player.id) ?? 0;
         const contactColdValue = playerContactCold.get(player.id) ?? 0;
         const feelsLikeValue = calculateFeelsLike(smoothDisplay, humidityValue, 0, contactHeatValue + contactColdValue);
-        const feelsLikeDisplay = useFahrenheit
-          ? Math.round(toFahrenheit(feelsLikeValue))
-          : Math.round(feelsLikeValue);
+        const feelsLikeDisplay = Math.round(toUnit(feelsLikeValue));
         const weatherValue = playerLastWeather.get(player.id) ?? null;
 
         const bodyTempValue = playerBodyTemp.get(player.id) ?? 37;
-        const bodyTempDisplay = useFahrenheit
-          ? roundToTenth(toFahrenheit(bodyTempValue))
-          : roundToTenth(bodyTempValue);
+        const bodyTempDisplay = roundToTenth(toUnit(bodyTempValue));
 
         player.onScreenDisplay.setActionBar(
           `§fTemp: ${getTempColor(smoothDisplay)}${displayValue}${unit} §7(Feels ${getTempColor(feelsLikeValue)}${feelsLikeDisplay}${unit}§7)  ` +
@@ -465,6 +468,9 @@ world.afterEvents.worldLoad.subscribe(() => {
         const hasC = player.hasTag("tempunit_c");
         if (hasF) playerUseFahrenheit.set(player.id, true);
         else if (hasC) playerUseFahrenheit.set(player.id, false);
+        if (player.hasTag(PALMER_TAG) && !isTechnician(player)) {
+          playerUsePalmer.set(player.id, true);
+        }
 
         const timeTagMil = player.hasTag("timemil");
         const timeTag24 = player.hasTag("time24");
@@ -615,10 +621,16 @@ world.afterEvents.worldLoad.subscribe(() => {
             playerBurialTime.set(player.id, 0);
         }
 
+        if (result.acMode === "fan") {
+          contactCold -= 2;
+        }
         playerContactCold.set(player.id, contactCold * skinInsulationFactor);
 
         // ── Humidity — lags toward a biome/weather/indoor target ──────────
-        const humidityTarget = getHumidityTarget(result.biomeKey, result.inWater, result.weather, result.indoors);
+        let humidityTarget = getHumidityTarget(result.biomeKey, result.inWater, result.weather, result.indoors);
+        if (result.acMode === "dry") {
+          humidityTarget = Math.min(humidityTarget, 30);
+        }
         const currentHumidity = playerHumidity.get(player.id) ?? humidityTarget;
         const newHumidity = calculateHumidity(currentHumidity, humidityTarget, HUMIDITY_LERP_RATE);
         playerHumidity.set(player.id, newHumidity);

@@ -15,6 +15,7 @@ import {
     getWaterTemp, getNearbyIceCount
 } from "./hazardDetection.js";
 import { playerRespawnGrace, playerPreDeathTemp, playerFireSpike } from "./playerState.js";
+import { getACInfluence } from "./hvac.js";
 
 // ── Unit helpers ──────────────────────────────────────────────────────────────
 
@@ -135,6 +136,17 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         const diff = indoorTarget - target;
         target += diff * Math.min(0.6, Math.abs(diff) / 60 + 0.2);
         uv = Math.max(0, uv - 0.1);
+    }
+
+    // ── Air conditioner (26.6) ────────────────────────────────────────────────
+    let acMode = null;
+    if (!inLava && !nearLava && !onFire && !onMagma && !inWater) {
+        const ac = getACInfluence(player, indoors);
+        if (ac.mode === "cool" && target > ac.setC) {
+            target += (ac.setC - target) * ac.strength;
+        } else if (ac.mode === "heat" && target < ac.setC) {
+            target += (ac.setC - target) * ac.strength;
+        }
     }
 
     // ── Water overrides air temperature ───────────────────────────────────────
@@ -288,6 +300,7 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         inPowderSnow, buriedInSnow, onSnowLayer,
         onIce, onPackedIce, onBlueIce,
         weather, indoors,
+        acMode,
     };
 }
 

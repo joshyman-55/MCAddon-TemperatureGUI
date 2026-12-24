@@ -1,0 +1,39 @@
+{
+	"format_version": "1.21.0",
+	"minecraft:recipe_shaped": {
+		"description": {
+			"identifier": "tempgui:ac_remote_recipe"
+		},
+		"tags": [
+			"crafting_table"
+		],
+		"pattern": [
+			" G ",
+			"IRI",
+			" B "
+		],
+		"key": {
+			"G": {
+				"item": "minecraft:glass_pane"
+			},
+			"I": {
+				"item": "minecraft:iron_ingot"
+			},
+			"R": {
+				"item": "minecraft:redstone"
+			},
+			"B": {
+				"item": "minecraft:stone_button"
+			}
+		},
+		"unlock": [
+			{
+				"item": "tempgui:ac"
+			}
+		],
+		"result": {
+			"item": "tempgui:ac_remote",
+			"count": 1
+		}
+	}
+}
