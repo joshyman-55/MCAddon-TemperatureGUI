@@ -1,1 +1,8 @@
-[]
+[
+	{
+		"flipbook_texture": "textures/blocks/condenser_on",
+		"atlas_tile": "tempgui_condenser_on",
+		"ticks_per_frame": 1,
+		"blend_frames": false
+	}
+]

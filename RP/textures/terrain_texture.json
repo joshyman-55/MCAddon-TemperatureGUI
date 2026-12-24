@@ -18,6 +18,12 @@
 		},
 		"tempgui_ac_off": {
 			"textures": "textures/blocks/ac_off"
+		},
+		"tempgui_condenser_off": {
+			"textures": "textures/blocks/condenser_off"
+		},
+		"tempgui_condenser_on": {
+			"textures": "textures/blocks/condenser_on"
 		}
 	}
 }

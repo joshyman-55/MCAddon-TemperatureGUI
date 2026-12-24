@@ -7,11 +7,10 @@
 				"category": "items"
 			},
 			"traits": {
-				"minecraft:placement_direction": {
+				"minecraft:placement_position": {
 					"enabled_states": [
-						"minecraft:cardinal_direction"
-					],
-					"y_rotation_offset": 180
+						"minecraft:block_face"
+					]
 				}
 			},
 			"states": {
@@ -35,6 +34,18 @@
 			"minecraft:destructible_by_mining": {
 				"seconds_to_destroy": 1.5
 			},
+			"minecraft:placement_filter": {
+				"conditions": [
+					{
+						"allowed_faces": [
+							"north",
+							"south",
+							"east",
+							"west"
+						]
+					}
+				]
+			},
 			"tempgui:ac": {},
 			"minecraft:tick": {
 				"interval_range": [
@@ -46,7 +57,7 @@
 		},
 		"permutations": [
 			{
-				"condition": "q.block_state('minecraft:cardinal_direction') == 'north'",
+				"condition": "q.block_state('minecraft:block_face') == 'north'",
 				"components": {
 					"minecraft:transformation": {
 						"rotation": [
@@ -58,7 +69,7 @@
 				}
 			},
 			{
-				"condition": "q.block_state('minecraft:cardinal_direction') == 'west'",
+				"condition": "q.block_state('minecraft:block_face') == 'west'",
 				"components": {
 					"minecraft:transformation": {
 						"rotation": [
@@ -70,7 +81,7 @@
 				}
 			},
 			{
-				"condition": "q.block_state('minecraft:cardinal_direction') == 'south'",
+				"condition": "q.block_state('minecraft:block_face') == 'south'",
 				"components": {
 					"minecraft:transformation": {
 						"rotation": [
@@ -82,7 +93,7 @@
 				}
 			},
 			{
-				"condition": "q.block_state('minecraft:cardinal_direction') == 'east'",
+				"condition": "q.block_state('minecraft:block_face') == 'east'",
 				"components": {
 					"minecraft:transformation": {
 						"rotation": [
