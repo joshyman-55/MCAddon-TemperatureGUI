@@ -323,68 +323,64 @@ To request permission, contact Joshyman55 first. Permission is only valid if giv
 
 ## Questions & Answers
 
-What you can and can't do with TemperatureGUI. The full rules are in [Copyright & License](#copyright--license).
-
-### ✅ What to do
+The rules are strict, but they're the same for everyone. The full version is in [Copyright & License](#copyright--license).
 
 **1. Can I play with it in my own worlds?**
-Yes. Install it in as many of your own worlds as you like.
+Yes, in as many of your own worlds as you like. It's free.
 
-**2. Can I use it on a server?**
-Yes, on servers you play on.
+**2. Can I send the `.mcaddon` file to a friend?**
+No. Send them the link to this page. They get the same addon, and it's always the newest version.
 
-**3. Can I play with friends?**
-Yes. Add it to your world and invite them. Minecraft gives them the packs when they join, so you don't need to send the file.
+**3. Can I use it on a server?**
+Yes, on servers you play on. The server can't re-upload the files or sell them.
 
-**4. Where should I download it?**
-Only from the `main` branch of this page. It always has the current official release.
+**4. Can I edit the addon or change its code?**
+Not without written permission. If you have a good idea, suggest it to Joshyman55 instead.
 
-**5. How should I share it?**
-Send people the link to this page, so they always get the official and newest version.
+**5. Where can I download it?**
+Only from the `main` branch of this page. Files from anywhere else aren't official, and you won't get help with them.
 
-**6. Which packs should I turn on?**
-Both of them: **Temperature System BP** and **Temperature System RP**. It won't work right with only one.
+**6. Can I play with friends?**
+Yes. Add it to your world and invite them. Minecraft gives them the packs when they join, so nobody has to share the file.
 
-**7. What should I do before I update?**
-Back up your world, remove the old TemperatureGUI packs, then import the new version.
+**7. Can I say I made it?**
+Never. You can say you use it, but it's made by Joshyman55.
 
-**8. Can I use it with other addons?**
-Yes, but addons that also change the player can conflict with it. If something stops working, turn off the other addons one at a time.
+**8. Can I test 26.6 early?**
+No. Only the developers can test it, and that includes building it yourself from the `26.6` branch. Everyone gets it at the same time, on `main`.
 
-**9. What should I do if I find a bug?**
-Tell Joshyman55. Include your TemperatureGUI version, your device, and what you were doing when it happened.
+**9. Can I use it with other addons?**
+Yes. If something breaks, turn off the other addons first. Addons that also change the player can conflict with it.
 
-**10. How do I ask for permission to do something else?**
-Contact Joshyman55 first. Permission only counts if you get it in writing.
+**10. Can I copy a small part of the code, a texture or a sound?**
+Not without written permission, even if it's small. You're welcome to make your own version of an idea from scratch.
 
-### ❌ What not to do
+**11. I found a bug. What should I do?**
+Report it to Joshyman55 with your TemperatureGUI version, your device and what you were doing. Please be respectful. Clear reports get fixed faster.
 
-**11. Can I edit the addon or change its code?**
-No, not without written permission.
+**12. Can I upload it to another website or app?**
+No. Old and changed copies cause problems for players. Link to this page instead.
 
-**12. Can I copy its code, textures or sounds into my own addon?**
-No, not without written permission. That includes small parts.
+**13. Can I put it in a modpack?**
+Not without written permission, even if the modpack is free. You can list it as a recommended addon with a link to this page.
 
-**13. Can I upload it to another website or app?**
-No. Don't re-upload or mirror it anywhere. Share the link to this page instead.
+**14. Do I have to back up my world before updating?**
+You should. Back it up, remove the old packs, then import the new version. If you skip the backup, a lost world can't be recovered.
 
-**14. Can I send the `.mcaddon` file to a friend?**
-No. Send them the link to this page, and they can download it themselves.
+**15. Can I sell it or put it in something people pay for?**
+No. TemperatureGUI is free, and nobody should have to pay for it.
 
-**15. Can I put it in a modpack or bundle?**
-No, not without written permission, even if it's free.
+**16. Can I use an old version?**
+You can keep one you already have, but it isn't supported. Bugs that are already fixed in the newest version won't be fixed again in an old one.
 
-**16. Can I sell it or put it behind a paywall?**
-No. Don't sell it or include it in anything people pay for.
+**17. Can I turn on two versions in the same world?**
+No. They'll conflict with each other. Use one version, with both its **BP** and **RP** packs on.
 
-**17. Can I say I made it?**
-No. Don't claim TemperatureGUI or any part of it as your own.
+**18. Can I ask for permission to do something that isn't allowed?**
+Yes, and asking is always OK. Contact Joshyman55 before you do it. The answer can be no, and a yes only counts in writing.
 
-**18. Can I download from the other branches?**
-No. Old branches are outdated, and development branches can be unfinished or broken.
+**19. Can I look at the code to learn how it works?**
+Yes, you can read it here on GitHub. Reading is fine, but copying it into your own project isn't.
 
-**19. Can I build 26.6 from its branch to try it early?**
-No. 26.6 is in testing, and only the developers can test it. Please wait for the release on `main`.
-
-**20. Can I turn on two versions at the same time?**
-No. Use only one version in a world, or they can conflict with each other.
+**20. What if I already broke a rule by mistake?**
+Take it down and tell Joshyman55. Honest mistakes can be fixed. Ignoring the rules after you've been told is different, and Joshyman55 can ask for your copy to be removed.
