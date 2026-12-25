@@ -38,7 +38,7 @@ const REMOTE_AC_PROP = "tempgui:ac";    // which AC it's paired with (the AC's k
 const REMOTE_UNIT_PROP = "tempgui:unit"; // "C", "F" or "P"
 
 const AC_RADIUS = 8;          // blocks from the AC
-const AC_STRENGTH = 0.8;      // 0–1, how far toward the setpoint
+const AC_STRENGTH = 1;      // 0–1, how far toward the setpoint
 const AC_INDOORS_ONLY = true; // decide
 
 // Air and hum while the AC is on
@@ -308,12 +308,14 @@ const ACComponent = {
         if (e.previousBlock?.type?.id === AC_ID) {
             return;
         }
-        acs[keyOf(e.dimension.id, e.block.location)] = {
-            on: true,
+        const key = keyOf(e.dimension.id, e.block.location);
+        acs[key] = {
+            on: false,
             palmer: DEFAULT_P,
             mode: "cool"
         };
         saveACs();
+        updateDisplay(key);
     },
 
     onPlayerBreak(e) {
@@ -331,11 +333,12 @@ const ACComponent = {
         if (remote) {
             if (!acs[key]) {
                 acs[key] = {
-                    on: true,
+                    on: false,
                     palmer: DEFAULT_P,
                     mode: "cool"
                 };
                 saveACs();
+                updateDisplay(key);
             }
             remote.setDynamicProperty(REMOTE_AC_PROP, key);
             saveHeldRemote(player, remote);
