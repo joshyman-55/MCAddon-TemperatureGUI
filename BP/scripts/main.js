@@ -39,6 +39,7 @@ world.afterEvents.worldLoad.subscribe(() => {
   // playerDisplayTemp = what the HUD shows, lerped every tick toward playerTemp
   // This eliminates the "skip every second" visual artifact
   const playerDisplayTemp = new Map();
+  const playerOutdoorTemp = new Map();
   const playerRestoreDone = new Set();
   const playerLastWeather = new Map();
   const playerSleepResetDay = new Map(); // one sleep temp-reset per night per player
@@ -191,6 +192,7 @@ world.afterEvents.worldLoad.subscribe(() => {
   world.afterEvents.playerLeave.subscribe((event) => {
     clearPlayerState(event.playerId);
     playerDisplayTemp.delete(event.playerId);
+    playerOutdoorTemp.delete(event.playerId);
     playerRestoreDone.delete(event.playerId);
     playerContactHeat.delete(event.playerId);
     playerContactCold.delete(event.playerId);
@@ -437,7 +439,8 @@ world.afterEvents.worldLoad.subscribe(() => {
         const palmer = usesPalmer(player);
         const toUnit = c => palmer ? c * 2 : useFahrenheit ? toFahrenheit(c) : c;
 
-        const displayValue = Math.round(toUnit(smoothDisplay));
+        const outdoorValue = playerOutdoorTemp.get(player.id) ?? smoothDisplay;
+        const displayValue = Math.round(toUnit(outdoorValue));
         const unit = palmer ? "°P" : useFahrenheit ? "°F" : "°C";
 
         const thirstDisplay = playerThirst.get(player.id) ?? THIRST_MAX;
@@ -453,7 +456,7 @@ world.afterEvents.worldLoad.subscribe(() => {
         const bodyTempDisplay = roundToTenth(toUnit(bodyTempValue));
 
         player.onScreenDisplay.setActionBar(
-          `§fTemp: ${getTempColor(smoothDisplay)}${displayValue}${unit} §7(Feels ${getTempColor(feelsLikeValue)}${feelsLikeDisplay}${unit}§7)  ` +
+          `§fTemp: ${getTempColor(outdoorValue)}${displayValue}${unit} §7(Feels ${getTempColor(feelsLikeValue)}${feelsLikeDisplay}${unit}§7)  ` +
           `${getTimeColor(time)}${timeString}\n` +
           `§fBody: ${getTempColor(bodyTempValue)}${bodyTempDisplay}${unit}  ` +
           `§3Humidity: ${Math.round(humidityValue)}%  ${getWeatherString(weatherValue)} ` +
@@ -486,6 +489,10 @@ world.afterEvents.worldLoad.subscribe(() => {
         const result = calculateTemperature(player, simTemp, uv, lastBiome, time, readWeather(player));
 
         playerTemp.set(player.id, result.newTemp);
+        if (result.outdoorTemp !== undefined) {
+          const lastOutdoor = playerOutdoorTemp.get(player.id) ?? result.outdoorTemp;
+          playerOutdoorTemp.set(player.id, lastOutdoor + (result.outdoorTemp - lastOutdoor) * 0.1);
+        }
         playerUV.set(player.id, result.newUV);
         if (lastBiome !== result.biomeKey) {
           playerLastBiome.set(player.id, result.biomeKey);

@@ -126,6 +126,7 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         target = Math.max(biome.min - 10, Math.min(biome.max + 5, target));
     }
 
+    const outdoorTemp = target;
     // ── Indoors moderates temperature toward biome-aware comfort ──────────────
     const indoors = isIndoors(player);
     if (indoors && !inLava && !nearLava && !onFire && !onMagma && !inWater) {
@@ -168,7 +169,8 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
     else if (campfire === "close") target += 18;
     else if (campfire === "near") target += 8;
     if (!inLava && !nearLava && !onMagma) {
-        target = Math.min(biome.max + 5, target);
+        const heatCap = acMode === "heat" ? Math.max(biome.max + 5, 32) : biome.max + 5;
+        target = Math.min(heatCap, target);
     }
 
     // ── Global safety clamp ───────────────────────────────────────────────────
@@ -304,6 +306,7 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         onIce, onPackedIce, onBlueIce,
         weather, indoors,
         acMode,
+        outdoorTemp,
     };
 }
 
