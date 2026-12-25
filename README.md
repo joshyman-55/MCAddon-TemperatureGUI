@@ -346,8 +346,8 @@ Yes. Add it to your world and invite them. Minecraft gives them the packs when t
 **7. Can I say I made it?**
 Never. You can say you use it, but it's made by Joshyman55.
 
-**8. Can I test 26.6 early?**
-No. Only the developers can test it, and that includes building it yourself from the `26.6` branch. Everyone gets it at the same time, on `main`.
+**8. Can I test upcoming versions early?**
+No. Only the developers can test a version before it's released. That includes building it yourself from a development branch. Everyone gets each new version at the same time, on `main`.
 
 **9. Can I use it with other addons?**
 Yes. If something breaks, turn off the other addons first. Addons that also change the player can conflict with it.
