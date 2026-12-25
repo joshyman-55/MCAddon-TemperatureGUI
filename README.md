@@ -323,66 +323,68 @@ To request permission, contact Joshyman55 first. Permission is only valid if giv
 
 ## Questions & Answers
 
-### General
+What you can and can't do with TemperatureGUI. The full rules are in [Copyright & License](#copyright--license).
 
-**1. What is TemperatureGUI?**
-A Minecraft Bedrock addon that adds temperature, body heat, humidity and thirst to survival.
+### ✅ What to do
 
-**2. Does it work on Java Edition?**
-No. It's only for Bedrock Edition.
+**1. Can I play with it in my own worlds?**
+Yes. Install it in as many of your own worlds as you like.
 
-**3. Where do I download it?**
-From the `main` branch of this page only. Every other branch is off limits.
+**2. Can I use it on a server?**
+Yes, on servers you play on.
 
-**4. Do I need Beta APIs or cheats?**
-Not to play. Beta APIs are only for the chat commands like `;temp`, and cheats are only for the `/function` commands. Minecraft turns off achievements in a world that uses either one.
+**3. Can I play with friends?**
+Yes. Add it to your world and invite them. Minecraft gives them the packs when they join, so you don't need to send the file.
 
-**5. How do I change to Fahrenheit?**
-Type `;temp fahrenheit`, or run `/function temp/fahrenheit`. Use `celsius` to go back.
+**4. Where should I download it?**
+Only from the `main` branch of this page. It always has the current official release.
 
-**6. Why is Feels different from Temp?**
-Feels Like also counts humidity and what you're touching, like fire, lava, snow or ice.
+**5. How should I share it?**
+Send people the link to this page, so they always get the official and newest version.
 
-**7. How do I stop frostbite or heatstroke?**
-Get out of the cold or heat. Go indoors, warm up by a campfire or cool off in water, and give your Body temperature time to recover.
+**6. Which packs should I turn on?**
+Both of them: **Temperature System BP** and **Temperature System RP**. It won't work right with only one.
 
-**8. How do I refill thirst?**
-Drink a water bottle, a potion or milk.
+**7. What should I do before I update?**
+Back up your world, remove the old TemperatureGUI packs, then import the new version.
 
-**9. Do I lose my temperature and thirst when I leave the world?**
-No. They're saved, along with your settings.
+**8. Can I use it with other addons?**
+Yes, but addons that also change the player can conflict with it. If something stops working, turn off the other addons one at a time.
 
-**10. Can I edit it or upload it somewhere else?**
-No, not without written permission from Joshyman55. Share a link to this page instead.
+**9. What should I do if I find a bug?**
+Tell Joshyman55. Include your TemperatureGUI version, your device, and what you were doing when it happened.
 
-### About 26.6 — Air Conditioning Update
+**10. How do I ask for permission to do something else?**
+Contact Joshyman55 first. Permission only counts if you get it in writing.
 
-**11. What is 26.6?**
-The Air Conditioning Update. It adds a wall-mounted mini-split AC, an outdoor condenser and a remote.
+### ❌ What not to do
 
-**12. Can I test 26.6 now?**
-No. It's in testing, and only the developers can test it. There's no `.mcaddon` for it yet.
+**11. Can I edit the addon or change its code?**
+No, not without written permission.
 
-**13. When does it come out?**
-It's planned for December 30, 2026, on the `main` branch. The date could change if testing finds a big problem.
+**12. Can I copy its code, textures or sounds into my own addon?**
+No, not without written permission. That includes small parts.
 
-**14. What modes does the AC have?**
-Cool, Heat, Fan and Dry.
+**13. Can I upload it to another website or app?**
+No. Don't re-upload or mirror it anywhere. Share the link to this page instead.
 
-**15. Do I need a condenser?**
-Yes, for Cool, Heat and Dry. Each AC needs its own, within 32 blocks and under open sky. Without one, only Fan works.
+**14. Can I send the `.mcaddon` file to a friend?**
+No. Send them the link to this page, and they can download it themselves.
 
-**16. How far does the AC reach?**
-8 blocks. You also need a solid roof overhead. Glass and leaves don't count as a roof.
+**15. Can I put it in a modpack or bundle?**
+No, not without written permission, even if it's free.
 
-**17. What temperatures can I set?**
-15.5 to 32 °C, or 60 to 90 °F.
+**16. Can I sell it or put it behind a paywall?**
+No. Don't sell it or include it in anything people pay for.
 
-**18. Can I use it in an underground base?**
-Yes. Dig an open shaft from the condenser straight up to the surface, and never cover it.
+**17. Can I say I made it?**
+No. Don't claim TemperatureGUI or any part of it as your own.
 
-**19. Does it work in the Nether or the End?**
-No. Those places don't count as indoors, so the AC has no effect there.
+**18. Can I download from the other branches?**
+No. Old branches are outdated, and development branches can be unfinished or broken.
 
-**20. Will I be able to craft it in survival?**
-Yes. The air conditioner, condenser and remote all have crafting recipes.
+**19. Can I build 26.6 from its branch to try it early?**
+No. 26.6 is in testing, and only the developers can test it. Please wait for the release on `main`.
+
+**20. Can I turn on two versions at the same time?**
+No. Use only one version in a world, or they can conflict with each other.
