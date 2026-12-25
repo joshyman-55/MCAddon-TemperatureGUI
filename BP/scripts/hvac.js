@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { world, system, EquipmentSlot, MolangVariableMap } from "@minecraft/server";
-import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
+import { CustomForm, ModalFormData, ObservableString, ObservableBoolean } from "@minecraft/server-ui";
 import {
     fromPalmer, toFahrenheit, isTechnician, DEFAULT_P,
     nextUnit, formatSetpoint, stepSetpoint, parseSetpoint, rangeText
@@ -25,14 +25,13 @@ const CONDENSER_SOUND = "tempgui.condenser";
 const CONDENSER_VOLUME = 0.8;
 const CONDENSER_TEXT = {                  // extra line on the remote screen
     ok: "",
-    none: "\n§cNo condenser: only Fan works",
-    blocked: "\n§cCondenser needs open sky"
+    none: "§cNo condenser: only Fan works",
+    blocked: "§cCondenser needs open sky"
 };
 const SAVE_KEY = "tempgui:acs";
 const MODE_STATE = "tempgui:mode";              // block state in ac.json
 const MODES = ["cool", "heat", "fan", "dry"];   // Mode button order
 const MODE_NAME = { cool: "Cool", heat: "Heat", fan: "Fan", dry: "Dry" };
-const MODE_ICON = { cool: "\uE003", heat: "\uE004", fan: "\uE005", dry: "\uE006" }; // glyph_E0.png
 
 // Saved on the remote item itself
 const REMOTE_AC_PROP = "tempgui:ac";    // which AC it's paired with (the AC's key)
@@ -183,47 +182,75 @@ function openRemote(player) {
     if (unit === "P" && !isTechnician(player)) {
         unit = "C";
     }
-    const status = ac.on ? `${MODE_ICON[ac.mode]} ${MODE_NAME[ac.mode]}` : "§7OFF";
-    const form = new ActionFormData()
-        .title("AC Remote")
-        .body(`${status}§r\nSet: §b${formatSetpoint(ac.palmer, unit)}${CONDENSER_TEXT[condenserStatus(ac)]}`)
-        .button("▲ Up")
-        .button("▼ Down")
-        .button("Enter temperature")
-        .button(`Mode: ${MODE_NAME[ac.mode]}`)
-        .button(`Unit: ${unit}`)
-        .button(ac.on ? "POWER: ON" : "POWER: OFF");
 
-    form.show(player).then(res => {
-        if (!res || res.selection === undefined) {
-            return;
-        }
-        switch (res.selection) {
-            case 0: ac.palmer = stepSetpoint(ac.palmer, unit, +1);
-            break;
-            case 1: ac.palmer = stepSetpoint(ac.palmer, unit, -1);
-            break;
-            case 2: openEnterTemp(player, key, unit);
-            return;
-            case 3: ac.mode = MODES[(MODES.indexOf(ac.mode) + 1) % MODES.length];
-            break;
-            case 4: {
-                const held = getHeldRemote(player);
-                if (held) {
-                    held.setDynamicProperty(REMOTE_UNIT_PROP, nextUnit(unit, player));
-                    saveHeldRemote(player, held);
-                }
-                break;
+    // Text on the screen. Changing one of these updates the open screen right away.
+    const statusText = new ObservableString("");
+    const setText = new ObservableString("");
+    const warnText = new ObservableString("");
+    const warnShown = new ObservableBoolean(false);
+    const modeText = new ObservableString("");
+    const unitText = new ObservableString("");
+    const powerText = new ObservableString("");
+
+    function refresh() {
+        const warning = CONDENSER_TEXT[condenserStatus(ac)];
+        statusText.setData(ac.on ? `Status: ${MODE_NAME[ac.mode]}` : "Status: OFF");
+        setText.setData(`Set: ${formatSetpoint(ac.palmer, unit)}`);
+        warnText.setData(warning);
+        warnShown.setData(warning !== "");
+        modeText.setData(`Mode: ${MODE_NAME[ac.mode]}`);
+        unitText.setData(`Unit: ${unit}`);
+        powerText.setData(ac.on ? "POWER: ON" : "POWER: OFF");
+    }
+
+    // Wraps a button: do the action, save it, then update the AC and this screen
+    function press(action) {
+        return () => {
+            if (acs[key] !== ac) {          // the AC was broken while the screen was open
+                form.close();
+                return;
             }
-            case 5:
-                ac.on = !ac.on;
-                player.playSound("tempgui.ac_beep");
-                break;
+            action();
+            ac.unit = unit;
+            saveACs();
+            updateDisplay(key);
+            refresh();
+        };
+    }
+
+    let typeTemp = false;                   // true = open "Enter temperature" after closing
+    refresh();
+    const form = new CustomForm(player, "AC Remote")
+        .closeButton()
+        .label(statusText)
+        .label(setText)
+        .label(warnText, { visible: warnShown })
+        .button("▲ Up", press(() => { ac.palmer = stepSetpoint(ac.palmer, unit, +1); }))
+        .button("▼ Down", press(() => { ac.palmer = stepSetpoint(ac.palmer, unit, -1); }))
+        .button("Enter temperature", () => {
+            typeTemp = true;
+            form.close();
+        })
+        .button(modeText, press(() => {
+            ac.mode = MODES[(MODES.indexOf(ac.mode) + 1) % MODES.length];
+        }))
+        .button(unitText, press(() => {
+            const held = getHeldRemote(player);
+            if (held) {
+                unit = nextUnit(unit, player);
+                held.setDynamicProperty(REMOTE_UNIT_PROP, unit);
+                saveHeldRemote(player, held);
+            }
+        }))
+        .button(powerText, press(() => {
+            ac.on = !ac.on;
+            player.playSound("tempgui.ac_beep");
+        }));
+
+    form.show().then(() => {
+        if (typeTemp) {
+            system.run(() => openEnterTemp(player, key, unit)); // wait a tick between screens
         }
-        ac.unit = getHeldRemote(player)?.getDynamicProperty(REMOTE_UNIT_PROP) ?? "C";
-        saveACs();
-        updateDisplay(key);
-        system.run(() => openRemote(player));
     }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
 }
 
