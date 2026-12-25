@@ -167,6 +167,10 @@ world.afterEvents.worldLoad.subscribe(() => {
       else if (coldBiomes.includes(biomeKey)) spawnTemp = 5;
       else if (specialBiomes.includes(biomeKey)) spawnTemp = 10;
       else spawnTemp = 18;
+      // Fit the number inside this biome's range (Nether and End stay safe)
+      if (biomeKey !== "nether" && biomeKey !== "end") {
+        spawnTemp = Math.max(biome.min, Math.min(biome.max, spawnTemp));
+      }
 
       // ── Body Temp & Humidity — also reset on respawn, same as Actual Temp ──
       // Prevents carrying over dangerous body temp or extreme humidity from
@@ -181,6 +185,7 @@ world.afterEvents.worldLoad.subscribe(() => {
 
       playerTemp.set(event.player.id, spawnTemp);
       playerDisplayTemp.set(event.player.id, spawnTemp);
+      playerOutdoorTemp.delete(event.player.id); // forget the place where they died
       playerUV.set(event.player.id, 0);
       playerColdTime.set(event.player.id, 0);
       playerHeatTime.set(event.player.id, 0);
@@ -402,6 +407,11 @@ world.afterEvents.worldLoad.subscribe(() => {
           ensurePlayerState(player);
           if (loadPersistedState(player) === true) {
             playerDisplayTemp.set(player.id, playerTemp.get(player.id));
+          } else {
+            // New player, and this loop ran before playerSpawn — start at the biome's default
+            const startBiome = BIOME_DATA[getBiomeKey(player)] ?? BIOME_DATA.plains;
+            playerTemp.set(player.id, startBiome.default);
+            playerDisplayTemp.set(player.id, startBiome.default);
           }
         }
         ensurePlayerState(player);

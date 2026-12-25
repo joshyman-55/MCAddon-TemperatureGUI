@@ -229,6 +229,11 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
             else if (dist >= 4) lerpRate = 0.06;
         }
 
+        // Outdoors but outside the biome's range (left an AC room, new biome) — catch up faster
+        if (!indoors && !inWater && !isSpecialDim && (current < biome.min || current > biome.max)) {
+            lerpRate = Math.max(lerpRate, 0.10);
+        }
+
         // Spike overrides airborne
         if (spike && spike.ticks > 0) lerpRate = 0.25;
     }
