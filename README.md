@@ -318,3 +318,71 @@ TemperatureGUI, including its scripts, behavior pack, resource pack, textures an
 To request permission, contact Joshyman55 first. Permission is only valid if given in writing.
 
 *Minecraft is a trademark of Mojang Synergies AB. TemperatureGUI is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft.*
+
+---
+
+## Questions & Answers
+
+### General
+
+**1. What is TemperatureGUI?**
+A Minecraft Bedrock addon that adds temperature, body heat, humidity and thirst to survival.
+
+**2. Does it work on Java Edition?**
+No. It's only for Bedrock Edition.
+
+**3. Where do I download it?**
+From the `main` branch of this page only. Every other branch is off limits.
+
+**4. Do I need Beta APIs or cheats?**
+Not to play. Beta APIs are only for the chat commands like `;temp`, and cheats are only for the `/function` commands. Minecraft turns off achievements in a world that uses either one.
+
+**5. How do I change to Fahrenheit?**
+Type `;temp fahrenheit`, or run `/function temp/fahrenheit`. Use `celsius` to go back.
+
+**6. Why is Feels different from Temp?**
+Feels Like also counts humidity and what you're touching, like fire, lava, snow or ice.
+
+**7. How do I stop frostbite or heatstroke?**
+Get out of the cold or heat. Go indoors, warm up by a campfire or cool off in water, and give your Body temperature time to recover.
+
+**8. How do I refill thirst?**
+Drink a water bottle, a potion or milk.
+
+**9. Do I lose my temperature and thirst when I leave the world?**
+No. They're saved, along with your settings.
+
+**10. Can I edit it or upload it somewhere else?**
+No, not without written permission from Joshyman55. Share a link to this page instead.
+
+### About 26.6 — Air Conditioning Update
+
+**11. What is 26.6?**
+The Air Conditioning Update. It adds a wall-mounted mini-split AC, an outdoor condenser and a remote.
+
+**12. Can I test 26.6 now?**
+No. It's in testing, and only the developers can test it. There's no `.mcaddon` for it yet.
+
+**13. When does it come out?**
+It's planned for December 30, 2026, on the `main` branch. The date could change if testing finds a big problem.
+
+**14. What modes does the AC have?**
+Cool, Heat, Fan and Dry.
+
+**15. Do I need a condenser?**
+Yes, for Cool, Heat and Dry. Each AC needs its own, within 32 blocks and under open sky. Without one, only Fan works.
+
+**16. How far does the AC reach?**
+8 blocks. You also need a solid roof overhead. Glass and leaves don't count as a roof.
+
+**17. What temperatures can I set?**
+15.5 to 32 °C, or 60 to 90 °F.
+
+**18. Can I use it in an underground base?**
+Yes. Dig an open shaft from the condenser straight up to the surface, and never cover it.
+
+**19. Does it work in the Nether or the End?**
+No. Those places don't count as indoors, so the AC has no effect there.
+
+**20. Will I be able to craft it in survival?**
+Yes. The air conditioner, condenser and remote all have crafting recipes.
