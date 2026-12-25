@@ -7,8 +7,11 @@ TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedro
 > [!WARNING]
 > **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including old version branches like `26.4` and `26.5`, which are outdated and no longer supported, and development branches, which can be unfinished or broken. The `main` branch always has the current official release.
 
-> [!NOTE]
-> **26.6 is a mystery update, coming December 30, 2026.** What's in it stays secret until **December 28**, when the details will be posted here. Until then, 26.5.7 is the current version.
+> [!IMPORTANT]
+> **New in 26.6: the Air Conditioning Update ❄️ (now in testing)**
+> Cool or heat your base with a working mini-split AC. [See what's in it](#266--air-conditioning-update).
+>
+> **26.6 isn't released yet.** Only the developers are testing it right now, so there's no download yet, and some details may change. The planned release date is December 30, 2026. Until then, use 26.5.7, the current version.
 
 ---
 
@@ -274,10 +277,22 @@ Versions follow **26.x.y**:
 - Fixed the HUD staying on Rain or Thunder after sleeping through a storm or using `/toggledownfall`
 - Fixed temperature and humidity following the wrong weather in those cases
 
-### 26.6 — Mystery Update ❓
-**26.6 (will be released on December 30, 2026)**
-- A new major feature is on the way
-- Details will be revealed on **December 28, 2026**, two days before release
+### 26.6 — Air Conditioning Update
+**26.6 (in testing, will be released on December 30, 2026)**
+
+> ⚠️ **Testing phase:** only the developers can test 26.6 right now. There's no `.mcaddon` for it on any branch. It will be on `main` when it's released.
+
+- **Air conditioner:** a wall-mounted mini-split that cools or heats players within 8 blocks who have a roof overhead
+- **Temperature display:** the AC's screen shows its mode and set temperature in °C (0.5° steps) or °F (whole degrees)
+- **Condenser:** the outdoor unit; each AC needs its own, linked within 32 blocks and with open sky above it. Without one, only Fan works
+- **Starts off:** a new AC stays off until you turn it on with the remote
+- **AC remote:** pairs with an AC and links its condenser; sets the temperature from 15.5 to 32 °C (60 to 90 °F), mode, unit and power. Each remote remembers its own unit
+- **Four modes:** Cool only lowers the room's temperature, Heat only raises it, Fan makes Feels Like up to 2 °C (3.6 °F) cooler, and Dry brings humidity down to 30%
+- **HUD change:** Temp now always shows the outdoor temperature, and Feels Like covers wherever you are, including indoors with the AC on
+- Lava, fire, magma and water still override the AC
+- Airflow you can see, tinted by mode, and separate sounds for cooling, heating, the fan, the condenser and the power button
+- Crafting recipes for the air conditioner, condenser and remote
+- Added `@minecraft/server-ui` 2.1.0 for the remote's screen, which stays open while you press buttons
 
 Until then, 26.5.7 is the current version.
 
