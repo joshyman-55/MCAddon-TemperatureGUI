@@ -5,7 +5,10 @@
 TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
 > [!WARNING]
-> **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including old version branches like `26.4` and `26.5`, which are outdated and no longer supported, and the `26.6` development branch, which can be unfinished or broken. The `main` branch always has the current official release.
+> **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including old version branches like `26.4` and `26.5`, which are outdated and no longer supported, and development branches, which can be unfinished or broken. The `main` branch always has the current official release.
+
+> [!NOTE]
+> **26.6 is a mystery update, coming December 30, 2026.** What's in it stays secret until **December 28**, when the details will be posted here. Until then, 26.5.7 is the current version.
 
 ---
 
@@ -271,9 +274,12 @@ Versions follow **26.x.y**:
 - Fixed the HUD staying on Rain or Thunder after sleeping through a storm or using `/toggledownfall`
 - Fixed temperature and humidity following the wrong weather in those cases
 
-### 26.6 — In Development
+### 26.6 — Mystery Update ❓
+**26.6 (will be released on December 30, 2026)**
+- A new major feature is on the way
+- Details will be revealed on **December 28, 2026**, two days before release
 
-Work on the next major update has started. Features and release notes will be posted here when 26.6 is released. Until then, 26.5.7 is the current version.
+Until then, 26.5.7 is the current version.
 
 ---
 
