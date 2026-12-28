@@ -34,6 +34,27 @@ export function getDailyTempCurve(time) {
     return Math.cos(((time - 6000) / 24000) * Math.PI * 2);
 }
 
+// ── Daily variety ─────────────────────────────────────────
+// −3 to +3 °C for this day. Same for everyone in the world.
+function getDayShift(day) {
+
+    if (day <= 0) {
+        return 0;
+    }
+
+    let n = day + 1;
+    for (const letter of String(world.seed)) {
+        n = Math.imul(n ^ letter.charCodeAt(0), 2654435761);
+    }
+
+    // These 3 lines scramble the number, so keep them as they are
+    n ^= n >>> 15;
+    n = Math.imul(n, 2246822519);
+    n ^= n >>> 13;
+
+    return ((n >>> 0) / 4294967295) * 6 - 3;
+}
+
 // ── Main calculation — produces ACTUAL TEMP ────────────────────────────────
 // Call once per heavy-calc tick (every 20 ticks).
 // This function computes Actual Temp only (env/ambient) — the first of the
@@ -72,6 +93,9 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         } else {
             target = biome.default + (tempCurve * (biome.default - biome.min) * dayIntensity);
         }
+        const mix = Math.max(0, (time - 18000) / 6000);
+        const dayShift = getDayShift(dayNumber) * (1 - mix) + getDayShift(dayNumber + 1) * mix;
+        target += dayShift * (isCave ? 0.25 : 1);
     }
 
     // ── UV accumulation ───────────────────────────────────────────────────────
@@ -141,14 +165,19 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
 
     // ── Air conditioner (26.6) ────────────────────────────────────────────────
     let acMode = null;
+    let acRate = 1;
+    let acHolding = false;
     if (!inLava && !nearLava && !onFire && !onMagma && !inWater) {
-        const ac = getACInfluence(player, indoors);
+        const ac = getACInfluence(player, indoors, current, target);
         if (ac) {
             acMode = ac.mode;
+            acRate = ac.rate;
             if (ac.mode === "cool" && target > ac.setC) {
                 target += (ac.setC - target) * ac.strength;
+                acHolding = true;
             } else if (ac.mode === "heat" && target < ac.setC) {
                 target += (ac.setC - target) * ac.strength;
+                acHolding = true;
             }
         }
     }
@@ -234,6 +263,12 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
             lerpRate = Math.max(lerpRate, 0.10);
         }
 
+        if (acHolding && ((acMode === "cool" && current < target) || (acMode === "heat" && current > target))) {
+            lerpRate = Math.min(lerpRate, 0.008);
+        } else if (acHolding) {
+            lerpRate *= acRate;
+        }
+
         // Spike overrides airborne
         if (spike && spike.ticks > 0) lerpRate = 0.25;
     }
@@ -312,6 +347,7 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         weather, indoors,
         acMode,
         outdoorTemp,
+        feelsTarget: target,
     };
 }
 

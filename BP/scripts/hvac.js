@@ -30,8 +30,14 @@ const CONDENSER_TEXT = {                  // extra line on the remote screen
 };
 const SAVE_KEY = "tempgui:acs";
 const MODE_STATE = "tempgui:mode";              // block state in ac.json
-const MODES = ["cool", "heat", "fan", "dry"];   // Mode button order
-const MODE_NAME = { cool: "Cool", heat: "Heat", fan: "Fan", dry: "Dry" };
+const MODES = ["auto", "cool", "heat", "fan", "dry"];   // Mode button order
+const MODE_NAME = { auto: "Auto", cool: "Cool", heat: "Heat", fan: "Fan", dry: "Dry" };
+
+// Fan speed (Auto lets the inverter decide)
+const FANS = ["auto", "low", "medium", "high"];
+const FAN_NAME = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
+const FAN_POWER = { low: 0.2, medium: 0.6, high: 1 };  // air and hum
+const FAN_RATE = { low: 0.7, medium: 1, high: 1.4 };   // how fast the room changes
 
 // Saved on the remote item itself
 const REMOTE_AC_PROP = "tempgui:ac";    // which AC it's paired with (the AC's key)
@@ -47,7 +53,8 @@ const AIR_COLOR = {                     // red, green, blue from 0 to 1
     cool: { red: 0.60, green: 0.85, blue: 1.00 },
     heat: { red: 1.00, green: 0.55, blue: 0.25 },
     fan:  { red: 1.00, green: 1.00, blue: 1.00 },
-    dry:  { red: 0.95, green: 0.90, blue: 0.60 }
+    dry:  { red: 0.95, green: 0.90, blue: 0.60 },
+    rest: { red: 1.00, green: 1.00, blue: 1.00 }
 };
 const FRONT = {                         // which way the AC faces
     north: { x: 0, z: -1 },
@@ -59,7 +66,8 @@ const HUM_SOUND = {                     // names from sound_definitions.json
     cool: "tempgui.ac_cool",
     heat: "tempgui.ac_heat",
     fan:  "tempgui.ac_fan",
-    dry:  "tempgui.ac_cool"
+    dry:  "tempgui.ac_cool",
+    rest: "tempgui.ac_fan"
 };
 const HUM_VOLUME = 0.6;
 const HUM_SECONDS = 4;                  // matches the sound files, don't change
@@ -141,9 +149,10 @@ function updateDisplay(key) {
     const c = fromPalmer(ac.palmer);
     const useF = ac.unit === "F";
     const shown = useF ? Math.round(toFahrenheit(c)) : Math.floor(c);
+    const mode = runningMode(key, ac);
 
     block.setPermutation(block.permutation
-        .withState(MODE_STATE, ac.on ? ac.mode : "off")
+        .withState(MODE_STATE, !ac.on ? "off" : mode === "rest" ? "fan" : mode)
         .withState("tempgui:tens", Math.floor(shown / 10))
         .withState("tempgui:ones", shown % 10)
         .withState("tempgui:half", !useF && c % 1 !== 0));
@@ -189,16 +198,23 @@ function openRemote(player) {
     const warnText = new ObservableString("");
     const warnShown = new ObservableBoolean(false);
     const modeText = new ObservableString("");
+    const fanText = new ObservableString("");
+    const swingVText = new ObservableString("");
+    const swingHText = new ObservableString("");
     const unitText = new ObservableString("");
     const powerText = new ObservableString("");
 
     function refresh() {
         const warning = CONDENSER_TEXT[condenserStatus(ac)];
-        statusText.setData(ac.on ? `Status: ${MODE_NAME[ac.mode]}` : "Status: OFF");
+        const doing = ac.mode === "auto" && acAuto.has(key) ? ` (${AUTO_NAME[acAuto.get(key)]})` : "";
+        statusText.setData(ac.on ? `Status: ${MODE_NAME[ac.mode]}${doing}` : "Status: OFF");
         setText.setData(`Set: ${formatSetpoint(ac.palmer, unit)}`);
         warnText.setData(warning);
         warnShown.setData(warning !== "");
         modeText.setData(`Mode: ${MODE_NAME[ac.mode]}`);
+        fanText.setData(`Fan: ${FAN_NAME[ac.fan ?? "auto"]}`);
+        swingVText.setData(`Up/Down: ${ac.swingV ? "Swing" : "Fixed"}`);
+        swingHText.setData(`Left/Right: ${ac.swingH ? "Swing" : "Fixed"}`);
         unitText.setData(`Unit: ${unit}`);
         powerText.setData(ac.on ? "POWER: ON" : "POWER: OFF");
     }
@@ -233,6 +249,16 @@ function openRemote(player) {
         })
         .button(modeText, press(() => {
             ac.mode = MODES[(MODES.indexOf(ac.mode) + 1) % MODES.length];
+            acAuto.delete(key);
+        }))
+        .button(fanText, press(() => {
+            ac.fan = FANS[(FANS.indexOf(ac.fan ?? "auto") + 1) % FANS.length];
+        }))
+        .button(swingVText, press(() => {
+            ac.swingV = !ac.swingV;
+        }))
+        .button(swingHText, press(() => {
+            ac.swingH = !ac.swingH;
         }))
         .button(unitText, press(() => {
             const held = getHeldRemote(player);
@@ -280,8 +306,82 @@ function openEnterTemp(player, key, unit) {
     }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
 }
 
+// ── Auto mode ─────────────────────────────────────────────
+const acAuto = new Map(); // AC key → "cool", "heat" or "rest"
+const AUTO_NAME = { cool: "Cooling", heat: "Heating", rest: "Resting" };
+
+function pickAuto(key, ac, naturalC) {
+    if (ac.mode !== "auto") {
+        return;
+    }
+    const setC = fromPalmer(ac.palmer);
+    let pick = "rest";
+    if (naturalC > setC + 0.5) {
+        pick = "cool";
+    }
+    if (naturalC < setC - 0.5) {
+        pick = "heat";
+    }
+    if (acAuto.get(key) !== pick) {
+        acAuto.set(key, pick);
+        updateDisplay(key);
+    }
+}
+
+// What the AC is really doing right now
+function runningMode(key, ac) {
+    return ac.mode === "auto" ? acAuto.get(key) ?? "rest" : ac.mode;
+}
+
+// ── Inverter ──────────────────────────────────────────────
+const acPower = new Map(); // AC key → 0.2 (almost resting) to 1 (full power)
+
+function updatePower(key, ac, roomC) {
+    const setC = fromPalmer(ac.palmer);
+    const mode = runningMode(key, ac);
+    let gap = 4; // Fan and Dry: full power
+    if (mode === "cool") {
+        gap = roomC - setC;
+    }
+    if (mode === "heat") {
+        gap = setC - roomC;
+    }
+    if (mode === "rest") {
+        gap = 0;
+    }
+    acPower.set(key, Math.max(0.2, Math.min(1, gap / 4)));
+}
+
+function getPower(key) {
+    return acPower.get(key) ?? 1;
+}
+
+// The fan setting wins over the inverter
+function getFanPower(key, ac) {
+    return FAN_POWER[ac.fan] ?? getPower(key);
+}
+
+// ── Swing ─────────────────────────────────────────────────
+// Which way the air points this second
+function getAirDirection(front, ac) {
+    const seconds = system.currentTick / 20;
+    let down = -0.6;
+    let side = 0;
+    if (ac?.swingV) {
+        down = -0.6 + 0.5 * Math.sin(seconds / 8 * Math.PI * 2);
+    }
+    if (ac?.swingH) {
+        side = 0.7 * Math.sin(seconds / 10 * Math.PI * 2);
+    }
+    return {
+        x: front.x + front.z * side,
+        y: down,
+        z: front.z + front.x * side
+    };
+}
+
 // ── Air particles ─────────────────────────────────────────────────────────────
-function blowAir(block, mode) {
+function blowAir(block, mode, power, ac) {
     const facing = block.permutation.getState("minecraft:block_face")
         ?? block.permutation.getState("minecraft:cardinal_direction");
     const front = FRONT[facing];
@@ -289,11 +389,12 @@ function blowAir(block, mode) {
         return;
     }
     const vars = new MolangVariableMap();
-    vars.setVector3("variable.dir", { x: front.x, y: -0.6, z: front.z });
+    vars.setVector3("variable.dir", getAirDirection(front, ac));
     vars.setColorRGB("variable.color", AIR_COLOR[mode]);
 
     const c = block.center();
-    for (let i = -2; i <= 2; i++) {
+    const side = Math.round(power * 2); // 0, 1 or 2 streaks on each side
+    for (let i = -side; i <= side; i++) {
         block.dimension.spawnParticle(AIR_PARTICLE, {
             x: c.x + front.x * 0.1 + front.z * i * 0.35,
             y: c.y - 0.15,
@@ -351,16 +452,19 @@ const ACComponent = {
     },
 
     onTick(e) {
-        const ac = acs[keyOf(e.dimension.id, e.block.location)];
+        const key = keyOf(e.dimension.id, e.block.location);
+        const ac = acs[key];
         if (!ac?.on || !canRun(ac)) {
             return;
         }
         try {
-            blowAir(e.block, ac.mode);
+            const power = getFanPower(key, ac);
+            const mode = runningMode(key, ac);
+            blowAir(e.block, mode, power, ac);
             const second = Math.floor(system.currentTick / 20);
             if (second % HUM_SECONDS === 0) {
-                e.dimension.playSound(HUM_SOUND[ac.mode], e.block.center(), {
-                    volume: HUM_VOLUME
+                e.dimension.playSound(HUM_SOUND[mode], e.block.center(), {
+                    volume: HUM_VOLUME * (0.3 + 0.7 * power)
                 });
             }
         } catch (err) {
@@ -422,8 +526,10 @@ const CondenserComponent = {
 
     onTick(e) {
         const key = keyOf(e.dimension.id, e.block.location);
-        const ac = Object.values(acs).find(a => a.condenser === key);
-        const running = !!ac && ac.on && ac.mode !== "fan" && canRun(ac);
+        const acKey = Object.keys(acs).find(k => acs[k].condenser === key);
+        const ac = acs[acKey];
+        const mode = ac ? runningMode(acKey, ac) : "rest";
+        const running = !!ac && ac.on && mode !== "fan" && mode !== "rest" && canRun(ac);
         try {
             if (e.block.permutation.getState(RUNNING_STATE) !== running) {
                 e.block.setPermutation(e.block.permutation.withState(RUNNING_STATE, running));
@@ -431,11 +537,12 @@ const CondenserComponent = {
             if (!running) {
                 return;
             }
-            blowAir(e.block, ac.mode === "heat" ? "cool" : "heat");
+            const power = getPower(acKey);
+            blowAir(e.block, mode === "heat" ? "cool" : "heat", power);
             const second = Math.floor(system.currentTick / 20);
             if (second % HUM_SECONDS === 0) {
                 e.dimension.playSound(CONDENSER_SOUND, e.block.center(), {
-                    volume: CONDENSER_VOLUME
+                    volume: CONDENSER_VOLUME * (0.3 + 0.7 * power)
                 });
             }
         } catch (err) {
@@ -460,7 +567,7 @@ system.beforeEvents.startup.subscribe(({ blockComponentRegistry, itemComponentRe
 
 // ── Used by tempCalculator.js ─────────────────────────────────────────────────
 // Returns { setC, strength, mode } for the nearest running AC in range, or null.
-export function getACInfluence(player, indoors) {
+export function getACInfluence(player, indoors, roomC, naturalC) {
     if (AC_INDOORS_ONLY && !indoors) {
         return null;
     }
@@ -468,6 +575,7 @@ export function getACInfluence(player, indoors) {
     const dimension = player.dimension;
     const p = player.location;
     let best = null;
+    let bestKey = null;
     let bestDist = Infinity;
 
     for (const [key, ac] of Object.entries(acs)) {
@@ -503,11 +611,17 @@ export function getACInfluence(player, indoors) {
             continue;
         }
         best = ac;
+        bestKey = key;
         bestDist = dist;
+    }
+    if (bestKey) {
+        pickAuto(bestKey, best, naturalC);
+        updatePower(bestKey, best, roomC);
     }
     return best ? {
         setC: fromPalmer(best.palmer),
         strength: AC_STRENGTH,
-        mode: best.mode
+        rate: FAN_RATE[best.fan] ?? 1,
+        mode: runningMode(bestKey, best)
     } : null;
 }
