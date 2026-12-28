@@ -3,11 +3,13 @@
 //   AC block:  saved list of ACs, mode and temperature on the display, air and hum.
 //   Condenser: outdoor unit (tempgui:condenser). One per AC, needs open sky.
 //   Remote:    use it on an AC to pair; use it in the air to open the remote screen
-//              (▲ ▼, enter a number, mode, °C/°F, power).
+//              (▲ ▼, enter a number, mode, fan, swing, clean filter, °C/°F, power).
+//   Wrench:    use it on the AC or the condenser to check them and fix leaks.
+//   Refrigerant bucket: use it on the condenser to fill it.
 // Imported by: main.js (registers the components), tempCalculator.js (getACInfluence)
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { world, system, EquipmentSlot, MolangVariableMap } from "@minecraft/server";
+import { world, system, EquipmentSlot, ItemStack, MolangVariableMap } from "@minecraft/server";
 import { CustomForm, ModalFormData, ObservableString, ObservableBoolean } from "@minecraft/server-ui";
 import {
     fromPalmer, toFahrenheit, isTechnician, DEFAULT_P,
@@ -16,6 +18,8 @@ import {
 
 const AC_ID = "tempgui:ac";
 const REMOTE_ID = "tempgui:ac_remote";
+const WRENCH_ID = "tempgui:wrench";
+const REFRIGERANT_ID = "tempgui:refrigerant_bucket";
 
 // Condenser (outdoor unit)
 const CONDENSER_ID = "tempgui:condenser";
@@ -23,10 +27,13 @@ const RUNNING_STATE = "tempgui:running";  // block state in condenser.json
 const LINE_LENGTH = 32;                   // max blocks between AC and condenser
 const CONDENSER_SOUND = "tempgui.condenser";
 const CONDENSER_VOLUME = 0.8;
-const CONDENSER_TEXT = {                  // extra line on the remote screen
+const PROBLEM_TEXT = {                    // extra line on the remote screen
     ok: "",
     none: "§cNo condenser: only Fan works",
-    blocked: "§cCondenser needs open sky"
+    blocked: "§cCondenser needs open sky",
+    empty: "§cRefrigerant is empty: only Fan works",
+    hot: "§cToo hot outside: the AC is protecting itself",
+    cold: "§cToo cold outside: Heat stopped"
 };
 const SAVE_KEY = "tempgui:acs";
 const MODE_STATE = "tempgui:mode";              // block state in ac.json
@@ -46,6 +53,22 @@ const REMOTE_UNIT_PROP = "tempgui:unit"; // "C", "F" or "P"
 const AC_RADIUS = 8;          // blocks from the AC
 const AC_STRENGTH = 1;      // 0–1, how far toward the setpoint
 const AC_INDOORS_ONLY = true; // decide
+
+// ── Care: filter, refrigerant and temperature limits ──────────────────────────
+const WRENCH_FOR_EVERYONE = true;       // false = only technicians can use the wrench
+const FILTER_SECONDS = 36000;           // running time from clean to dirty (10 hours)
+const DUSTY_BIOMES = ["desert", "badlands"]; // the filter gets dirty twice as fast here
+const LEAK_SECONDS = 60000;             // about one leak per 60000 running seconds
+const DRAIN_SECONDS = 12000;            // a leak empties the condenser in this time
+const REFRIGERANT_LOW = 60;             // under this %, it cools and heats slower
+const REFRIGERANT_EMPTY = 20;           // under this %, only Fan works
+const WEAK_HOT_C = 50;                  // slower from here up
+const WEAK_COLD_C = -15;                // Heat is slower below this
+const STOP_HOT_C = 60;                  // shuts off to protect itself
+const STOP_COLD_C = -30;                // Heat stops below this
+const EXPLODE_C = 70;                   // explodes (the Nether is 75)
+const FREEZE_C = -80;                   // freezes and breaks (the End is -120)
+const DANGER_SECONDS = 10;              // warning time before it explodes or freezes
 
 // Air and hum while the AC is on
 const AIR_PARTICLE = "tempgui:ac_air";  // RP/particles/ac_air.json
@@ -73,8 +96,9 @@ const HUM_VOLUME = 0.6;
 const HUM_SECONDS = 4;                  // matches the sound files, don't change
 
 // ── Saved AC list ─────────────────────────────────────────────────────────────
-// { "dimension|x|y|z": { on: true, palmer: 44, mode: "cool" } }
+// { "dimension|x|y|z": { on: true, palmer: 44, mode: "cool", filter: 100, refrigerant: 100 } }
 let acs = {};
+let needsSave = false; // filter and refrigerant change every second, so they save once a minute
 
 function keyOf(dimensionId, loc) {
     return `${dimensionId}|${loc.x}|${loc.y}|${loc.z}`;
@@ -134,9 +158,149 @@ function condenserStatus(ac) {
     }
 }
 
-// Fan mode only needs the indoor unit; everything else needs the condenser
-function canRun(ac) {
-    return ac.mode === "fan" || condenserStatus(ac) === "ok";
+// ── Outside temperature ───────────────────────────────────────────────────────
+// tempCalculator.js works it out for each player. An AC uses the closest player's number.
+const outside = new Map(); // player id → { dimId, x, z, c, biomeKey, tick }
+
+function getOutside(key) {
+    const [dimId, x, , z] = key.split("|");
+    if (dimId === "minecraft:nether") {
+        return { c: 75, biomeKey: "nether" };
+    }
+    if (dimId === "minecraft:the_end") {
+        return { c: -120, biomeKey: "end" };
+    }
+    let best = { c: 20, biomeKey: "plains" }; // no number yet: act like a normal day
+    let bestDist = Infinity;
+    for (const [id, spot] of outside) {
+        if (system.currentTick - spot.tick > 1200) {
+            outside.delete(id);               // older than a minute
+            continue;
+        }
+        const dist = Math.hypot(spot.x - x, spot.z - z);
+        if (spot.dimId === dimId && dist < bestDist) {
+            best = spot;
+            bestDist = dist;
+        }
+    }
+    return best;
+}
+
+// ── Can it run? ───────────────────────────────────────────────────────────────
+// "ok", or the reason why not (see PROBLEM_TEXT)
+function getProblem(key, ac) {
+    if (ac.mode === "fan") {
+        return "ok"; // Fan only needs the indoor unit
+    }
+    const status = condenserStatus(ac);
+    if (status !== "ok") {
+        return status;
+    }
+    if ((ac.refrigerant ?? 100) < REFRIGERANT_EMPTY) {
+        return "empty";
+    }
+    const c = getOutside(key).c;
+    if (c >= STOP_HOT_C) {
+        return "hot";
+    }
+    if (c < STOP_COLD_C && runningMode(key, ac) === "heat") {
+        return "cold";
+    }
+    return "ok";
+}
+
+function canRun(key, ac) {
+    return getProblem(key, ac) === "ok";
+}
+
+function isDirty(ac) {
+    return (ac.filter ?? 100) <= 0; // ACs from before this update start clean
+}
+
+// How fast the room changes: the fan speed, then slower for each problem
+function getRate(key, ac) {
+    const c = getOutside(key).c;
+    let rate = FAN_RATE[ac.fan] ?? 1;
+    if (isDirty(ac)) {
+        rate *= 0.5;
+    }
+    if ((ac.refrigerant ?? 100) < REFRIGERANT_LOW) {
+        rate *= 0.7;
+    }
+    if (c >= WEAK_HOT_C || (c < WEAK_COLD_C && runningMode(key, ac) === "heat")) {
+        rate *= 0.7;
+    }
+    return rate;
+}
+
+// Once a second while the AC blows air
+function wearFilter(key, ac) {
+    const speed = DUSTY_BIOMES.includes(getOutside(key).biomeKey) ? 2 : 1;
+    ac.filter = Math.max(0, (ac.filter ?? 100) - 100 / FILTER_SECONDS * speed);
+    needsSave = true;
+}
+
+// Once a second while the condenser runs
+function wearCondenser(key, ac) {
+    const c = getOutside(key).c;
+    const speed = c >= WEAK_HOT_C || c < WEAK_COLD_C ? 3 : 1; // extreme weather is harder on it
+    if (!ac.leak && Math.random() < speed / LEAK_SECONDS) {
+        ac.leak = true;
+        needsSave = true;
+    }
+    if (ac.leak) {
+        ac.refrigerant = Math.max(0, (ac.refrigerant ?? 100) - 100 / DRAIN_SECONDS);
+        needsSave = true;
+    }
+}
+
+system.runInterval(() => {
+    if (needsSave) {
+        needsSave = false;
+        saveACs();
+    }
+}, 1200);
+
+// ── Too hot or too cold to survive ────────────────────────────────────────────
+const danger = new Map(); // AC key → seconds in danger
+
+// Returns true while the AC is in danger, so it doesn't blow air
+function checkDanger(block, key) {
+    const c = getOutside(key).c;
+    if (c < EXPLODE_C && c > FREEZE_C) {
+        danger.delete(key);
+        return false;
+    }
+    const hot = c >= EXPLODE_C;
+    const dimension = block.dimension;
+    const center = block.center();
+    const seconds = (danger.get(key) ?? 0) + 1;
+    danger.set(key, seconds);
+
+    if (seconds === 1) {
+        for (const player of dimension.getPlayers({ location: center, maxDistance: 16 })) {
+            player.sendMessage(hot
+                ? "§c[TempGUI] The AC is overheating and will explode! Turn it off or get away."
+                : "§b[TempGUI] The AC is freezing and will break! Turn it off.");
+        }
+    }
+    if (seconds <= DANGER_SECONDS) {
+        dimension.spawnParticle(hot
+            ? "minecraft:campfire_smoke_particle"
+            : "minecraft:snowflake_particle", center);
+        return true;
+    }
+
+    danger.delete(key);
+    delete acs[key];
+    saveACs();
+    block.setType("minecraft:air");
+    if (hot) {
+        dimension.createExplosion(center, 2, { breaksBlocks: false, causesFire: false });
+    } else {
+        dimension.playSound("random.glass", center);
+    }
+    return true;
 }
 
 // ── AC display (mode icon on the mini-split) ──────────────────────────────────
@@ -165,9 +329,151 @@ function getHeldRemote(player) {
     return item?.typeId === REMOTE_ID ? item : undefined;
 }
 
+// The id of whatever the player is holding, or undefined
+function getHeldId(player) {
+    return player.getComponent("minecraft:equippable").getEquipment(EquipmentSlot.Mainhand)?.typeId;
+}
+
+// Takes one item from the player's inventory. Returns false if they don't have it.
+// giveBack puts another item in its place, like the empty bucket.
+function takeItem(player, itemId, giveBack) {
+    const items = player.getComponent("minecraft:inventory").container;
+    for (let slot = 0; slot < items.size; slot++) {
+        const item = items.getItem(slot);
+        if (item?.typeId !== itemId) {
+            continue;
+        }
+        if (giveBack) {
+            items.setItem(slot, new ItemStack(giveBack, 1));
+        } else if (item.amount > 1) {
+            item.amount -= 1;
+            items.setItem(slot, item);
+        } else {
+            items.setItem(slot, undefined);
+        }
+        return true;
+    }
+    return false;
+}
+
+// Holding the button uses a block many times. This only lets one through per second.
+const lastUse = new Map(); // player id → tick
+
+function usedTooSoon(player) {
+    const tick = system.currentTick;
+    if (tick - (lastUse.get(player.id) ?? -20) < 20) {
+        return true;
+    }
+    lastUse.set(player.id, tick);
+    return false;
+}
+
 // Item changes only stick after you put the item back in the hand
 function saveHeldRemote(player, item) {
     player.getComponent("minecraft:equippable").setEquipment(EquipmentSlot.Mainhand, item);
+}
+
+// ── Wrench ────────────────────────────────────────────────────────────────────
+// Technicians see the exact number. Everyone else sees a word.
+function filterText(player, ac) {
+    const value = ac.filter ?? 100;
+    if (isTechnician(player)) {
+        return `${Math.ceil(value)}%`;
+    }
+    if (isDirty(ac)) {
+        return "§cDirty";
+    }
+    return value < 30 ? "§eGetting dirty" : "§aClean";
+}
+
+function refrigerantText(player, ac) {
+    const value = ac.refrigerant ?? 100;
+    if (isTechnician(player)) {
+        return `${Math.ceil(value)}%`;
+    }
+    if (value < REFRIGERANT_EMPTY) {
+        return "§cEmpty";
+    }
+    return value < REFRIGERANT_LOW ? "§eLow" : "§aGood";
+}
+
+function canUseWrench(player) {
+    if (WRENCH_FOR_EVERYONE || isTechnician(player)) {
+        return true;
+    }
+    player.sendMessage("§c[TempGUI] Only technicians can use the wrench.");
+    return false;
+}
+
+function checkACWithWrench(player, key) {
+    const ac = acs[key];
+    if (!ac) {
+        player.sendMessage("§e[TempGUI] Pair a remote with this AC first.");
+        return;
+    }
+    const problem = PROBLEM_TEXT[getProblem(key, ac)];
+    player.sendMessage("§b[TempGUI] AC check");
+    player.sendMessage(`§7Filter: §f${filterText(player, ac)}`);
+    player.sendMessage(`§7Mode: §f${ac.on ? MODE_NAME[ac.mode] : "Off"}`);
+    player.sendMessage(`§7Condenser: ${ac.condenser ? "§aLinked" : "§cNot linked"}`);
+    player.sendMessage(`§7Problem: ${problem || "§aNone"}`);
+}
+
+const leakSeen = new Map(); // player id → the leaking condenser they just checked
+
+function checkCondenserWithWrench(player, condenserKey) {
+    const acKey = Object.keys(acs).find(k => acs[k].condenser === condenserKey);
+    const ac = acs[acKey];
+    if (!ac) {
+        player.sendMessage("§e[TempGUI] This condenser isn't linked to an AC.");
+        return;
+    }
+
+    // Second use on the same leaking condenser: fix it
+    if (ac.leak && leakSeen.get(player.id) === condenserKey) {
+        if (!takeItem(player, "minecraft:copper_ingot")) {
+            player.sendMessage("§c[TempGUI] You need 1 copper ingot to fix the leak.");
+            return;
+        }
+        ac.leak = false;
+        leakSeen.delete(player.id);
+        saveACs();
+        player.sendMessage("§a[TempGUI] Leak fixed. Check if it needs a refrigerant bucket.");
+        return;
+    }
+
+    const c = getOutside(acKey).c;
+    player.sendMessage("§b[TempGUI] Condenser check");
+    player.sendMessage(`§7Refrigerant: §f${refrigerantText(player, ac)}`);
+    player.sendMessage(`§7Leak: ${ac.leak ? "§cYes" : "§aNo"}`);
+    player.sendMessage(`§7Outside: §f${Math.round(c)} °C / ${Math.round(toFahrenheit(c))} °F`);
+    player.sendMessage(`§7Sky: ${condenserStatus(ac) === "blocked" ? "§cBlocked" : "§aOpen"}`);
+    if (ac.leak) {
+        leakSeen.set(player.id, condenserKey);
+        player.sendMessage("§e[TempGUI] Use the wrench again to fix the leak (1 copper ingot).");
+    }
+}
+
+// ── Refrigerant bucket ────────────────────────────────────────────────────────
+function fillCondenser(player, condenserKey) {
+    const ac = Object.values(acs).find(a => a.condenser === condenserKey);
+    if (!ac) {
+        player.sendMessage("§e[TempGUI] Link this condenser to an AC first.");
+        return;
+    }
+    if (ac.leak) {
+        player.sendMessage("§c[TempGUI] It's leaking. Fix it with a wrench first.");
+        return;
+    }
+    if ((ac.refrigerant ?? 100) > 95) {
+        player.sendMessage("§7[TempGUI] The condenser is already full.");
+        return;
+    }
+    ac.refrigerant = 100;
+    saveACs();
+    player.getComponent("minecraft:equippable")
+        .setEquipment(EquipmentSlot.Mainhand, new ItemStack("minecraft:bucket", 1));
+    player.sendMessage("§a[TempGUI] Condenser filled with refrigerant.");
 }
 
 // ── Remote screen ─────────────────────────────────────────────────────────────
@@ -201,11 +507,17 @@ function openRemote(player) {
     const fanText = new ObservableString("");
     const swingVText = new ObservableString("");
     const swingHText = new ObservableString("");
+    const cleanText = new ObservableString("");
+    const cleanShown = new ObservableBoolean(false);
     const unitText = new ObservableString("");
     const powerText = new ObservableString("");
 
     function refresh() {
-        const warning = CONDENSER_TEXT[condenserStatus(ac)];
+        const filter = ac.filter ?? 100;
+        let warning = PROBLEM_TEXT[getProblem(key, ac)];
+        if (warning === "" && isDirty(ac)) {
+            warning = "§eThe filter is dirty: clean it";
+        }
         const doing = ac.mode === "auto" && acAuto.has(key) ? ` (${AUTO_NAME[acAuto.get(key)]})` : "";
         statusText.setData(ac.on ? `Status: ${MODE_NAME[ac.mode]}${doing}` : "Status: OFF");
         setText.setData(`Set: ${formatSetpoint(ac.palmer, unit)}`);
@@ -215,6 +527,8 @@ function openRemote(player) {
         fanText.setData(`Fan: ${FAN_NAME[ac.fan ?? "auto"]}`);
         swingVText.setData(`Up/Down: ${ac.swingV ? "Swing" : "Fixed"}`);
         swingHText.setData(`Left/Right: ${ac.swingH ? "Swing" : "Fixed"}`);
+        cleanText.setData(isTechnician(player) ? `Clean filter (${Math.ceil(filter)}%)` : "Clean filter");
+        cleanShown.setData(isTechnician(player) || filter < 30);
         unitText.setData(`Unit: ${unit}`);
         powerText.setData(ac.on ? "POWER: ON" : "POWER: OFF");
     }
@@ -260,6 +574,16 @@ function openRemote(player) {
         .button(swingHText, press(() => {
             ac.swingH = !ac.swingH;
         }))
+        .button(cleanText, press(() => {
+            if ((ac.filter ?? 100) > 95) {
+                player.sendMessage("§7[TempGUI] The filter is already clean.");
+            } else if (takeItem(player, "minecraft:water_bucket", "minecraft:bucket")) {
+                ac.filter = 100;
+                player.sendMessage("§a[TempGUI] The filter is clean.");
+            } else {
+                player.sendMessage("§c[TempGUI] You need a water bucket to wash the filter.");
+            }
+        }), { visible: cleanShown })
         .button(unitText, press(() => {
             const held = getHeldRemote(player);
             if (held) {
@@ -358,7 +682,8 @@ function getPower(key) {
 
 // The fan setting wins over the inverter
 function getFanPower(key, ac) {
-    return FAN_POWER[ac.fan] ?? getPower(key);
+    const power = FAN_POWER[ac.fan] ?? getPower(key);
+    return isDirty(ac) ? power * 0.5 : power; // less air through a dirty filter
 }
 
 // ── Swing ─────────────────────────────────────────────────
@@ -430,6 +755,12 @@ const ACComponent = {
             return;
         }
         const key = keyOf(e.dimension.id, e.block.location);
+        if (getHeldId(player) === WRENCH_ID) {
+            if (!usedTooSoon(player) && canUseWrench(player)) {
+                checkACWithWrench(player, key);
+            }
+            return;
+        }
         const remote = getHeldRemote(player);
         if (remote) {
             if (!acs[key]) {
@@ -454,10 +785,15 @@ const ACComponent = {
     onTick(e) {
         const key = keyOf(e.dimension.id, e.block.location);
         const ac = acs[key];
-        if (!ac?.on || !canRun(ac)) {
+        if (!ac?.on) {
+            danger.delete(key);
             return;
         }
         try {
+            if (checkDanger(e.block, key) || !canRun(key, ac)) {
+                return;
+            }
+            wearFilter(key, ac);
             const power = getFanPower(key, ac);
             const mode = runningMode(key, ac);
             blowAir(e.block, mode, power, ac);
@@ -478,6 +814,19 @@ const CondenserComponent = {
     onPlayerInteract(e) {
         const player = e.player;
         if (!player) {
+            return;
+        }
+        const heldId = getHeldId(player);
+        if (heldId === WRENCH_ID || heldId === REFRIGERANT_ID) {
+            const condenserKey = keyOf(e.dimension.id, e.block.location);
+            if (usedTooSoon(player)) {
+                return;
+            }
+            if (heldId === REFRIGERANT_ID) {
+                fillCondenser(player, condenserKey);
+            } else if (canUseWrench(player)) {
+                checkCondenserWithWrench(player, condenserKey);
+            }
             return;
         }
         const remote = getHeldRemote(player);
@@ -529,7 +878,7 @@ const CondenserComponent = {
         const acKey = Object.keys(acs).find(k => acs[k].condenser === key);
         const ac = acs[acKey];
         const mode = ac ? runningMode(acKey, ac) : "rest";
-        const running = !!ac && ac.on && mode !== "fan" && mode !== "rest" && canRun(ac);
+        const running = !!ac && ac.on && mode !== "fan" && mode !== "rest" && canRun(acKey, ac);
         try {
             if (e.block.permutation.getState(RUNNING_STATE) !== running) {
                 e.block.setPermutation(e.block.permutation.withState(RUNNING_STATE, running));
@@ -537,6 +886,7 @@ const CondenserComponent = {
             if (!running) {
                 return;
             }
+            wearCondenser(acKey, ac);
             const power = getPower(acKey);
             blowAir(e.block, mode === "heat" ? "cool" : "heat", power);
             const second = Math.floor(system.currentTick / 20);
@@ -566,8 +916,18 @@ system.beforeEvents.startup.subscribe(({ blockComponentRegistry, itemComponentRe
 });
 
 // ── Used by tempCalculator.js ─────────────────────────────────────────────────
-// Returns { setC, strength, mode } for the nearest running AC in range, or null.
-export function getACInfluence(player, indoors, roomC, naturalC) {
+// Returns { setC, strength, rate, mode } for the nearest running AC in range, or null.
+export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biomeKey) {
+    // Remember the outside temperature here for the ACs nearby
+    outside.set(player.id, {
+        dimId: player.dimension.id,
+        x: player.location.x,
+        z: player.location.z,
+        c: outsideC,
+        biomeKey,
+        tick: system.currentTick
+    });
+
     if (AC_INDOORS_ONLY && !indoors) {
         return null;
     }
@@ -607,7 +967,7 @@ export function getACInfluence(player, indoors, roomC, naturalC) {
             saveACs();
             continue;
         }
-        if (!canRun(ac)) {
+        if (!canRun(key, ac)) {
             continue;
         }
         best = ac;
@@ -621,7 +981,7 @@ export function getACInfluence(player, indoors, roomC, naturalC) {
     return best ? {
         setC: fromPalmer(best.palmer),
         strength: AC_STRENGTH,
-        rate: FAN_RATE[best.fan] ?? 1,
+        rate: getRate(bestKey, best),
         mode: runningMode(bestKey, best)
     } : null;
 }

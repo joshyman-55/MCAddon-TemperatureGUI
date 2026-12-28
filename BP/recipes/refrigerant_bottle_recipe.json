@@ -1,0 +1,31 @@
+{
+	"format_version": "1.21.0",
+	"minecraft:recipe_shapeless": {
+		"description": {
+			"identifier": "tempgui:refrigerant_bottle_recipe"
+		},
+		"tags": [
+			"crafting_table"
+		],
+		"ingredients": [
+			{
+				"item": "minecraft:glass_bottle"
+			},
+			{
+				"item": "minecraft:packed_ice"
+			},
+			{
+				"item": "minecraft:redstone"
+			}
+		],
+		"unlock": [
+			{
+				"item": "tempgui:condenser"
+			}
+		],
+		"result": {
+			"item": "tempgui:refrigerant_bottle",
+			"count": 1
+		}
+	}
+}

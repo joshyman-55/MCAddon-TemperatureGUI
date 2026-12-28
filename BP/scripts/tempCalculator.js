@@ -36,8 +36,8 @@ export function getDailyTempCurve(time) {
 
 // ── Daily variety ─────────────────────────────────────────
 // −3 to +3 °C for this day. Same for everyone in the world.
+// The first day is always 0, so a new world starts at the biome's default.
 function getDayShift(day) {
-
     if (day <= 0) {
         return 0;
     }
@@ -168,7 +168,7 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
     let acRate = 1;
     let acHolding = false;
     if (!inLava && !nearLava && !onFire && !onMagma && !inWater) {
-        const ac = getACInfluence(player, indoors, current, target);
+        const ac = getACInfluence(player, indoors, current, target, outdoorTemp, biomeKey);
         if (ac) {
             acMode = ac.mode;
             acRate = ac.rate;

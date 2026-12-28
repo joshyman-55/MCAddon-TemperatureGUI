@@ -4,6 +4,15 @@
 	"texture_data": {
 		"tempgui_ac_remote": {
 			"textures": "textures/items/ac_remote"
+		},
+		"tempgui_wrench": {
+			"textures": "textures/items/wrench"
+		},
+		"tempgui_refrigerant_bottle": {
+			"textures": "textures/items/refrigerant_bottle"
+		},
+		"tempgui_refrigerant_bucket": {
+			"textures": "textures/items/refrigerant_bucket"
 		}
 	}
 }
