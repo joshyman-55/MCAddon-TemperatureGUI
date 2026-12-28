@@ -457,7 +457,7 @@ function canUseWrench(player) {
     if (WRENCH_FOR_EVERYONE || isTechnician(player)) {
         return true;
     }
-    player.sendMessage("§c[TempGUI] Only technicians can use the wrench.");
+    player.sendMessage("§c[TempGUI] You don't know how to use this wrench.");
     return false;
 }
 
