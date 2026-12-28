@@ -55,11 +55,19 @@ const AC_STRENGTH = 1;      // 0–1, how far toward the setpoint
 const AC_INDOORS_ONLY = true; // decide
 
 // ── Care: filter, refrigerant and temperature limits ──────────────────────────
-const WRENCH_FOR_EVERYONE = true;       // false = only technicians can use the wrench
-const FILTER_SECONDS = 36000;           // running time from clean to dirty (10 hours)
+const WRENCH_FOR_EVERYONE = false;      // false = only technicians can use the wrench
+const DAY_SECONDS = 1200;               // one Minecraft day (don't change)
+const FILTER_DAYS = 30;                 // running days from clean to dirty
 const DUSTY_BIOMES = ["desert", "badlands"]; // the filter gets dirty twice as fast here
-const LEAK_SECONDS = 60000;             // about one leak per 60000 running seconds
-const DRAIN_SECONDS = 12000;            // a leak empties the condenser in this time
+const LEAK_DAYS = 120;                  // about one leak in this many running days
+const DRAIN_DAYS = 10;                  // a leak empties the condenser in this many days
+const DAMP_BIOMES = ["beach", "ocean", "warmocean", "swamp", "jungle", "lush"]; // metal corrodes here
+const LEAK_CAUSE = {                    // what the wrench says
+    weather: "extreme weather loosened a fitting",
+    corrosion: "damp air corroded the metal",
+    dirt: "a dirty filter strained the AC",
+    age: "normal wear and vibration"
+};
 const REFRIGERANT_LOW = 60;             // under this %, it cools and heats slower
 const REFRIGERANT_EMPTY = 20;           // under this %, only Fan works
 const WEAK_HOT_C = 50;                  // slower from here up
@@ -233,33 +241,81 @@ function getRate(key, ac) {
     return rate;
 }
 
-// Once a second while the AC blows air
-function wearFilter(key, ac) {
+// Makes the filter dirtier. seconds = 1 normally, or more when time was skipped.
+function wearFilter(key, ac, seconds) {
     const speed = DUSTY_BIOMES.includes(getOutside(key).biomeKey) ? 2 : 1;
-    ac.filter = Math.max(0, (ac.filter ?? 100) - 100 / FILTER_SECONDS * speed);
+    const perSecond = 100 / (FILTER_DAYS * DAY_SECONDS);
+    ac.filter = Math.max(0, (ac.filter ?? 100) - perSecond * speed * seconds);
     needsSave = true;
 }
 
-// Once a second while the condenser runs
-function wearCondenser(key, ac) {
-    const c = getOutside(key).c;
-    const speed = c >= WEAK_HOT_C || c < WEAK_COLD_C ? 3 : 1; // extreme weather is harder on it
-    if (!ac.leak && Math.random() < speed / LEAK_SECONDS) {
-        ac.leak = true;
-        needsSave = true;
+// What could make this AC leak, and how much more likely that makes it
+function getLeakRisk(key, ac) {
+    const { c, biomeKey } = getOutside(key);
+    if (c >= WEAK_HOT_C || c < WEAK_COLD_C) {
+        return { cause: "weather", times: 3 };
     }
+    if (DAMP_BIOMES.includes(biomeKey)) {
+        return { cause: "corrosion", times: 2 };
+    }
+    if (isDirty(ac)) {
+        return { cause: "dirt", times: 2 };
+    }
+    return { cause: "age", times: 1 };
+}
+
+// Drains a leak, or maybe starts a new one
+function wearCondenser(key, ac, seconds) {
     if (ac.leak) {
-        ac.refrigerant = Math.max(0, (ac.refrigerant ?? 100) - 100 / DRAIN_SECONDS);
+        const perSecond = 100 / (DRAIN_DAYS * DAY_SECONDS);
+        ac.refrigerant = Math.max(0, (ac.refrigerant ?? 100) - perSecond * seconds);
+        needsSave = true;
+        return;
+    }
+    const risk = getLeakRisk(key, ac);
+    const chance = risk.times / (LEAK_DAYS * DAY_SECONDS);
+    if (Math.random() < 1 - Math.pow(1 - chance, seconds)) {
+        ac.leak = risk.cause;
         needsSave = true;
     }
 }
 
-system.runInterval(() => {
-    if (needsSave) {
-        needsSave = false;
-        saveACs();
+// Is the condenser working? Fan and a resting Auto don't use it.
+function usesCondenser(key, ac) {
+    const mode = runningMode(key, ac);
+    return ac.on && mode !== "fan" && mode !== "rest" && canRun(key, ac);
+}
+
+// ── Skipped time (sleeping, /time add) ────────────────────────────────────────
+let lastTime = null;
+
+function checkSkippedTime() {
+    const now = world.getAbsoluteTime();
+    const skipped = lastTime === null ? 0 : now - lastTime;
+    lastTime = now;
+    if (skipped <= 1000) {
+        return; // normal time, or it went backwards
     }
-}, 1200);
+    for (const [key, ac] of Object.entries(acs)) {
+        if (!ac.on || !getACBlock(key) || !canRun(key, ac)) {
+            continue; // off, too far away or can't run: nothing wears out
+        }
+        wearFilter(key, ac, skipped / 20);
+        if (usesCondenser(key, ac)) {
+            wearCondenser(key, ac, skipped / 20);
+        }
+    }
+}
+
+world.afterEvents.worldLoad.subscribe(() => {
+    system.runInterval(checkSkippedTime, 20);
+    system.runInterval(() => {
+        if (needsSave) {
+            needsSave = false;
+            saveACs();
+        }
+    }, 1200);
+});
 
 // ── Too hot or too cold to survive ────────────────────────────────────────────
 const danger = new Map(); // AC key → seconds in danger
@@ -449,6 +505,7 @@ function checkCondenserWithWrench(player, condenserKey) {
     player.sendMessage(`§7Outside: §f${Math.round(c)} °C / ${Math.round(toFahrenheit(c))} °F`);
     player.sendMessage(`§7Sky: ${condenserStatus(ac) === "blocked" ? "§cBlocked" : "§aOpen"}`);
     if (ac.leak) {
+        player.sendMessage(`§7Cause: §f${LEAK_CAUSE[ac.leak] ?? LEAK_CAUSE.age}`);
         leakSeen.set(player.id, condenserKey);
         player.sendMessage("§e[TempGUI] Use the wrench again to fix the leak (1 copper ingot).");
     }
@@ -793,7 +850,7 @@ const ACComponent = {
             if (checkDanger(e.block, key) || !canRun(key, ac)) {
                 return;
             }
-            wearFilter(key, ac);
+            wearFilter(key, ac, 1);
             const power = getFanPower(key, ac);
             const mode = runningMode(key, ac);
             blowAir(e.block, mode, power, ac);
@@ -878,7 +935,7 @@ const CondenserComponent = {
         const acKey = Object.keys(acs).find(k => acs[k].condenser === key);
         const ac = acs[acKey];
         const mode = ac ? runningMode(acKey, ac) : "rest";
-        const running = !!ac && ac.on && mode !== "fan" && mode !== "rest" && canRun(acKey, ac);
+        const running = !!ac && usesCondenser(acKey, ac);
         try {
             if (e.block.permutation.getState(RUNNING_STATE) !== running) {
                 e.block.setPermutation(e.block.permutation.withState(RUNNING_STATE, running));
@@ -886,7 +943,7 @@ const CondenserComponent = {
             if (!running) {
                 return;
             }
-            wearCondenser(acKey, ac);
+            wearCondenser(acKey, ac, 1);
             const power = getPower(acKey);
             blowAir(e.block, mode === "heat" ? "cool" : "heat", power);
             const second = Math.floor(system.currentTick / 20);
