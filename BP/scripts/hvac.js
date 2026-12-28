@@ -33,7 +33,9 @@ const PROBLEM_TEXT = {                    // extra line on the remote screen
     blocked: "§cCondenser needs open sky",
     empty: "§cRefrigerant is empty: only Fan works",
     hot: "§cToo hot outside: the AC is protecting itself",
-    cold: "§cToo cold outside: Heat stopped"
+    cold: "§cToo cold outside: Heat stopped",
+    burn: "§cToo hot for any AC here: turn it off!",
+    freeze: "§cToo cold for any AC here: turn it off!"
 };
 const SAVE_KEY = "tempgui:acs";
 const MODE_STATE = "tempgui:mode";              // block state in ac.json
@@ -74,9 +76,10 @@ const WEAK_HOT_C = 50;                  // slower from here up
 const WEAK_COLD_C = -15;                // Heat is slower below this
 const STOP_HOT_C = 60;                  // shuts off to protect itself
 const STOP_COLD_C = -30;                // Heat stops below this
-const EXPLODE_C = 70;                   // explodes (the Nether is 75)
+const EXPLODE_C = 70;                   // condenser explodes, AC burns (the Nether is 75)
 const FREEZE_C = -80;                   // freezes and breaks (the End is -120)
-const DANGER_SECONDS = 10;              // warning time before it explodes or freezes
+const FIRE_SPREADS = true;              // a burning AC sets wood next to it on fire
+const DANGER_SECONDS = 10;              // warning time, then the same time on fire
 
 // Air and hum while the AC is on
 const AIR_PARTICLE = "tempgui:ac_air";  // RP/particles/ac_air.json
@@ -159,6 +162,9 @@ function condenserStatus(ac) {
         if (block?.typeId !== CONDENSER_ID) {
             return "none";
         }
+        if (dimId === "minecraft:nether") {
+            return "ok"; // its bedrock ceiling always covers the sky; the heat is the real problem
+        }
         const top = dimension.getTopmostBlock({ x: +x, z: +z });
         return top && top.location.y > +y ? "blocked" : "ok";
     } catch (e) {
@@ -197,6 +203,13 @@ function getOutside(key) {
 // ── Can it run? ───────────────────────────────────────────────────────────────
 // "ok", or the reason why not (see PROBLEM_TEXT)
 function getProblem(key, ac) {
+    const c = getOutside(key).c;
+    if (c >= EXPLODE_C) {
+        return "burn";
+    }
+    if (c <= FREEZE_C) {
+        return "freeze";
+    }
     if (ac.mode === "fan") {
         return "ok"; // Fan only needs the indoor unit
     }
@@ -207,7 +220,6 @@ function getProblem(key, ac) {
     if ((ac.refrigerant ?? 100) < REFRIGERANT_EMPTY) {
         return "empty";
     }
-    const c = getOutside(key).c;
     if (c >= STOP_HOT_C) {
         return "hot";
     }
@@ -318,43 +330,141 @@ world.afterEvents.worldLoad.subscribe(() => {
 });
 
 // ── Too hot or too cold to survive ────────────────────────────────────────────
+// Nether: the condenser smokes, then explodes. The indoor AC catches fire and burns out.
+// End:    the indoor AC freezes and breaks.
+// Turning the AC off in time stops it.
 const danger = new Map(); // AC key → seconds in danger
 
+// 40 blocks also reaches players next to the condenser
+function warnNearby(dimension, center, message) {
+    for (const player of dimension.getPlayers({ location: center, maxDistance: 40 })) {
+        player.sendMessage(message);
+    }
+}
+
+// Removes the indoor AC and its saved settings
+function destroyAC(block, key, sound) {
+    danger.delete(key);
+    delete acs[key];
+    saveACs();
+    block.setType("minecraft:air");
+    block.dimension.playSound(sound, block.center());
+}
+
+// The linked condenser block, or undefined if there isn't one
+function getCondenserBlock(ac) {
+    if (!ac.condenser) {
+        return undefined;
+    }
+    try {
+        const [dimId, x, y, z] = ac.condenser.split("|");
+        const block = world.getDimension(dimId).getBlock({ x: +x, y: +y, z: +z });
+        return block?.typeId === CONDENSER_ID ? block : undefined;
+    } catch (e) {
+        return undefined;
+    }
+}
+
+// ── Fire on wood ──────────────────────────────────────────────────────────────
+// Overworld wood burns. Crimson and warped wood don't, same as in Minecraft.
+const WOOD = /^minecraft:(stripped_)?(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo)_(planks|log|wood|block|mosaic|stairs|slab|double_slab|fence|fence_gate|leaves)$/;
+
+function getNeighbors(block) {
+    return [block.north(), block.south(), block.east(), block.west(), block.above(), block.below()]
+        .filter(b => b !== undefined);
+}
+
+function touchesWood(block) {
+    return getNeighbors(block).some(b => WOOD.test(b.typeId));
+}
+
+function canFireSpread() {
+    return FIRE_SPREADS && world.gameRules.doFireTick;
+}
+
+// Lights one empty spot next to the AC that touches wood
+function spreadFire(block) {
+    if (!canFireSpread()) {
+        return;
+    }
+    const spot = getNeighbors(block).find(b => b.isAir && touchesWood(b));
+    if (spot) {
+        spot.setType("minecraft:fire");
+    }
+}
+
+function freeze(block, key, seconds) {
+    const center = block.center();
+    if (seconds === 1) {
+        warnNearby(block.dimension, center, "§b[TempGUI] The AC is freezing and will break! Turn it off.");
+    }
+    block.dimension.spawnParticle("minecraft:snowflake_particle", center);
+    if (seconds > DANGER_SECONDS) {
+        destroyAC(block, key, "random.glass");
+    }
+}
+
+function overheat(block, key, ac, seconds) {
+    const dimension = block.dimension;
+    const center = block.center();
+    const condenser = getCondenserBlock(ac);
+
+    // First 10 seconds: smoke
+    if (seconds === 1) {
+        warnNearby(dimension, center, condenser
+            ? "§c[TempGUI] The condenser is overheating and will explode! Turn the AC off."
+            : "§c[TempGUI] The AC is overheating and will catch fire! Turn it off.");
+    }
+    if (seconds <= DANGER_SECONDS) {
+        dimension.spawnParticle("minecraft:campfire_smoke_particle", (condenser ?? block).center());
+        return;
+    }
+
+    // Then the condenser explodes, and the indoor AC catches fire
+    if (seconds === DANGER_SECONDS + 1) {
+        if (condenser) {
+            const spot = condenser.center();
+            condenser.setType("minecraft:air");
+            delete ac.condenser;
+            saveACs();
+            dimension.createExplosion(spot, 2, { breaksBlocks: false, causesFire: false });
+        }
+        warnNearby(dimension, center, "§c[TempGUI] The AC is on fire! Turn it off before it spreads.");
+    }
+
+    // Flames for 10 more seconds. After 5 of them, the fire spreads to wood.
+    for (let i = -1; i <= 1; i++) {
+        dimension.spawnParticle("minecraft:basic_flame_particle", {
+            x: center.x + i * 0.3,
+            y: center.y,
+            z: center.z + i * 0.3
+        });
+    }
+    dimension.playSound("fire.fire", center);
+    if (seconds === DANGER_SECONDS + 6) {
+        spreadFire(block);
+    }
+    if (seconds > DANGER_SECONDS * 2) {
+        destroyAC(block, key, "random.fizz");
+        if (canFireSpread() && touchesWood(block)) {
+            block.setType("minecraft:fire"); // the burnt AC leaves fire on the wooden wall
+        }
+    }
+}
+
 // Returns true while the AC is in danger, so it doesn't blow air
-function checkDanger(block, key) {
+function checkDanger(block, key, ac) {
     const c = getOutside(key).c;
     if (c < EXPLODE_C && c > FREEZE_C) {
         danger.delete(key);
         return false;
     }
-    const hot = c >= EXPLODE_C;
-    const dimension = block.dimension;
-    const center = block.center();
     const seconds = (danger.get(key) ?? 0) + 1;
     danger.set(key, seconds);
-
-    if (seconds === 1) {
-        for (const player of dimension.getPlayers({ location: center, maxDistance: 16 })) {
-            player.sendMessage(hot
-                ? "§c[TempGUI] The AC is overheating and will explode! Turn it off or get away."
-                : "§b[TempGUI] The AC is freezing and will break! Turn it off.");
-        }
-    }
-    if (seconds <= DANGER_SECONDS) {
-        dimension.spawnParticle(hot
-            ? "minecraft:campfire_smoke_particle"
-            : "minecraft:snowflake_particle", center);
-        return true;
-    }
-
-    danger.delete(key);
-    delete acs[key];
-    saveACs();
-    block.setType("minecraft:air");
-    if (hot) {
-        dimension.createExplosion(center, 2, { breaksBlocks: false, causesFire: false });
+    if (c >= EXPLODE_C) {
+        overheat(block, key, ac, seconds);
     } else {
-        dimension.playSound("random.glass", center);
+        freeze(block, key, seconds);
     }
     return true;
 }
@@ -503,7 +613,8 @@ function checkCondenserWithWrench(player, condenserKey) {
     player.sendMessage(`§7Refrigerant: §f${refrigerantText(player, ac)}`);
     player.sendMessage(`§7Leak: ${ac.leak ? "§cYes" : "§aNo"}`);
     player.sendMessage(`§7Outside: §f${Math.round(c)} °C / ${Math.round(toFahrenheit(c))} °F`);
-    player.sendMessage(`§7Sky: ${condenserStatus(ac) === "blocked" ? "§cBlocked" : "§aOpen"}`);
+    const closed = player.dimension.id === "minecraft:nether" || condenserStatus(ac) === "blocked";
+    player.sendMessage(`§7Sky: ${closed ? "§cBlocked" : "§aOpen"}`);
     if (ac.leak) {
         player.sendMessage(`§7Cause: §f${LEAK_CAUSE[ac.leak] ?? LEAK_CAUSE.age}`);
         leakSeen.set(player.id, condenserKey);
@@ -513,6 +624,10 @@ function checkCondenserWithWrench(player, condenserKey) {
 
 // ── Refrigerant bucket ────────────────────────────────────────────────────────
 function fillCondenser(player, condenserKey) {
+    if (!isTechnician(player)) {
+        player.sendMessage("§c[TempGUI] You don't know how to use this bucket.");
+        return;
+    }
     const ac = Object.values(acs).find(a => a.condenser === condenserKey);
     if (!ac) {
         player.sendMessage("§e[TempGUI] Link this condenser to an AC first.");
@@ -847,7 +962,7 @@ const ACComponent = {
             return;
         }
         try {
-            if (checkDanger(e.block, key) || !canRun(key, ac)) {
+            if (checkDanger(e.block, key, ac) || !canRun(key, ac)) {
                 return;
             }
             wearFilter(key, ac, 1);
