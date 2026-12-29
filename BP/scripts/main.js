@@ -29,7 +29,6 @@ import "./hvac.js";
 import { usesPalmer, isTechnician, PALMER_TAG } from "./units.js";
 
 world.afterEvents.worldLoad.subscribe(() => {
-    world.sendMessage("§a[TempGUI] v26.6.0 loaded!");
 
     registerSnowballEffect();
     registerFireEnchantEffect();
@@ -138,6 +137,11 @@ world.afterEvents.worldLoad.subscribe(() => {
 
     world.afterEvents.playerSpawn.subscribe((event) => {
         const isNew = !playerTemp.has(event.player.id);
+        
+        if (event.initialSpawn) {
+            event.player.sendMessage("§a[TempGUI] v26.6.0 loaded!");
+        }
+
         ensurePlayerState(event.player);
 
         let restored = false;

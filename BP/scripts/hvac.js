@@ -690,7 +690,15 @@ function openRemote(player) {
         if (warning === "" && isDirty(ac)) {
             warning = "§eThe filter is dirty: clean it";
         }
-        const doing = ac.mode === "auto" && acAuto.has(key) ? ` (${AUTO_NAME[acAuto.get(key)]})` : "";
+
+        let doing = "";
+        if (ac.mode === "auto" && acAuto.has(key)) {
+            let now = acAuto.get(key);
+            if (now !== "rest" && getPower(key) <= 0.2) {
+                now = "hold";          
+            }
+            doing = ` (${AUTO_NAME[now]})`;
+        }
         statusText.setData(ac.on ? `Status: ${MODE_NAME[ac.mode]}${doing}` : "Status: OFF");
         setText.setData(`Set: ${formatSetpoint(ac.palmer, unit)}`);
         warnText.setData(warning);
@@ -769,11 +777,23 @@ function openRemote(player) {
             player.playSound("tempgui.ac_beep");
         }));
 
+    const live = system.runInterval(() => {
+        if (!player.isValid || acs[key] !== ac) {
+            system.clearRun(live);
+            return;
+        }
+        refresh();
+    }, 20);
+
     form.show().then(() => {
+        system.clearRun(live);
         if (typeTemp) {
             system.run(() => openEnterTemp(player, key, unit)); // wait a tick between screens
         }
-    }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
+    }).catch(e => {
+        system.clearRun(live);
+        console.warn(`[TempGUI] Remote error: ${e}`);
+    });
 }
 
 // "Enter temperature" — type an exact setpoint
@@ -804,7 +824,7 @@ function openEnterTemp(player, key, unit) {
 
 // ── Auto mode ─────────────────────────────────────────────
 const acAuto = new Map(); // AC key → "cool", "heat" or "rest"
-const AUTO_NAME = { cool: "Cooling", heat: "Heating", rest: "Resting" };
+const AUTO_NAME = { cool: "Cooling", heat: "Heating", rest: "Resting" , hold: "Holding"};
 
 function pickAuto(key, ac, naturalC) {
     if (ac.mode !== "auto") {
