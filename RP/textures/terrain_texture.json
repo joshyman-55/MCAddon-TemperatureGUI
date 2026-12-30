@@ -3,5 +3,15 @@
 	"padding": 8,
 	"resource_pack_name": "TemperatureGUI",
 	"texture_name": "atlas.terrain",
-	"texture_data": {}
+	"texture_data": {
+		"tempgui_ac": {
+			"textures": "textures/blocks/ac"
+		},
+		"tempgui_condenser_off": {
+			"textures": "textures/blocks/condenser_off"
+		},
+		"tempgui_condenser_on": {
+			"textures": "textures/blocks/condenser_on"
+		}
+	}
 }

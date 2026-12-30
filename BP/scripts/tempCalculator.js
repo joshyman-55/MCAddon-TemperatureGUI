@@ -15,6 +15,7 @@ import {
     getWaterTemp, getNearbyIceCount
 } from "./hazardDetection.js";
 import { playerRespawnGrace, playerPreDeathTemp, playerFireSpike } from "./playerState.js";
+import { getACInfluence } from "./hvac.js";
 
 // ── Unit helpers ──────────────────────────────────────────────────────────────
 
@@ -31,6 +32,27 @@ export function roundToTenth(value) {
 // Gradual rise from sunrise, gradual fall through sunset into night.
 export function getDailyTempCurve(time) {
     return Math.cos(((time - 6000) / 24000) * Math.PI * 2);
+}
+
+// ── Daily variety ─────────────────────────────────────────
+// −3 to +3 °C for this day. Same for everyone in the world.
+// The first day is always 0, so a new world starts at the biome's default.
+function getDayShift(day) {
+    if (day <= 0) {
+        return 0;
+    }
+
+    let n = day + 1;
+    for (const letter of String(world.seed)) {
+        n = Math.imul(n ^ letter.charCodeAt(0), 2654435761);
+    }
+
+    // These 3 lines scramble the number, so keep them as they are
+    n ^= n >>> 15;
+    n = Math.imul(n, 2246822519);
+    n ^= n >>> 13;
+
+    return ((n >>> 0) / 4294967295) * 6 - 3;
 }
 
 // ── Main calculation — produces ACTUAL TEMP ────────────────────────────────
@@ -71,6 +93,9 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         } else {
             target = biome.default + (tempCurve * (biome.default - biome.min) * dayIntensity);
         }
+        const mix = Math.max(0, (time - 18000) / 6000);
+        const dayShift = getDayShift(dayNumber) * (1 - mix) + getDayShift(dayNumber + 1) * mix;
+        target += dayShift * (isCave ? 0.25 : 1);
     }
 
     // ── UV accumulation ───────────────────────────────────────────────────────
@@ -125,6 +150,7 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         target = Math.max(biome.min - 10, Math.min(biome.max + 5, target));
     }
 
+    const outdoorTemp = target;
     // ── Indoors moderates temperature toward biome-aware comfort ──────────────
     const indoors = isIndoors(player);
     if (indoors && !inLava && !nearLava && !onFire && !onMagma && !inWater) {
@@ -135,6 +161,25 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         const diff = indoorTarget - target;
         target += diff * Math.min(0.6, Math.abs(diff) / 60 + 0.2);
         uv = Math.max(0, uv - 0.1);
+    }
+
+    // ── Air conditioner (26.6) ────────────────────────────────────────────────
+    let acMode = null;
+    let acRate = 1;
+    let acHolding = false;
+    if (!inLava && !nearLava && !onFire && !onMagma && !inWater) {
+        const ac = getACInfluence(player, indoors, current, target, outdoorTemp, biomeKey);
+        if (ac) {
+            acMode = ac.mode;
+            acRate = ac.rate;
+            if (ac.mode === "cool" && target > ac.setC) {
+                target += (ac.setC - target) * ac.strength;
+                acHolding = true;
+            } else if (ac.mode === "heat" && target < ac.setC) {
+                target += (ac.setC - target) * ac.strength;
+                acHolding = true;
+            }
+        }
     }
 
     // ── Water overrides air temperature ───────────────────────────────────────
@@ -153,7 +198,8 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
     else if (campfire === "close") target += 18;
     else if (campfire === "near") target += 8;
     if (!inLava && !nearLava && !onMagma) {
-        target = Math.min(biome.max + 5, target);
+        const heatCap = acMode === "heat" ? Math.max(biome.max + 5, 32) : biome.max + 5;
+        target = Math.min(heatCap, target);
     }
 
     // ── Global safety clamp ───────────────────────────────────────────────────
@@ -210,6 +256,17 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
             const dist = getDistanceToGround(player);
             if (dist >= 10) lerpRate = 0.10;
             else if (dist >= 4) lerpRate = 0.06;
+        }
+
+        // Outdoors but outside the biome's range (left an AC room, new biome) — catch up faster
+        if (!indoors && !inWater && !isSpecialDim && (current < biome.min || current > biome.max)) {
+            lerpRate = Math.max(lerpRate, 0.10);
+        }
+
+        if (acHolding && ((acMode === "cool" && current < target) || (acMode === "heat" && current > target))) {
+            lerpRate = Math.min(lerpRate, 0.008);
+        } else if (acHolding) {
+            lerpRate *= acRate;
         }
 
         // Spike overrides airborne
@@ -288,6 +345,9 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
         inPowderSnow, buriedInSnow, onSnowLayer,
         onIce, onPackedIce, onBlueIce,
         weather, indoors,
+        acMode,
+        outdoorTemp,
+        feelsTarget: target,
     };
 }
 

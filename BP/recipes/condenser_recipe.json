@@ -1,0 +1,36 @@
+{
+	"format_version": "1.21.0",
+	"minecraft:recipe_shaped": {
+		"description": {
+			"identifier": "tempgui:condenser_recipe"
+		},
+		"tags": [
+			"crafting_table"
+		],
+		"pattern": [
+			"ICI",
+			"CRC",
+			"III"
+		],
+		"key": {
+			"I": {
+				"item": "minecraft:iron_ingot"
+			},
+			"C": {
+				"item": "minecraft:copper_ingot"
+			},
+			"R": {
+				"item": "minecraft:redstone_block"
+			}
+		},
+		"unlock": [
+			{
+				"item": "tempgui:ac"
+			}
+		],
+		"result": {
+			"item": "tempgui:condenser",
+			"count": 1
+		}
+	}
+}
