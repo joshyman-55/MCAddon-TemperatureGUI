@@ -3,13 +3,13 @@
 //   AC block:  saved list of ACs, mode and temperature on the display, air and hum.
 //   Condenser: outdoor unit (tempgui:condenser). One per AC, needs open sky.
 //   Remote:    use it on an AC to pair; use it in the air to open the remote screen
-//              (▲ ▼, enter a number, mode, fan, swing, clean filter, °C/°F, power).
+//              (▲ ▼, enter a number, mode, fan, swing, clean filter, BTU, °C/°F, power).
 //   Wrench:    use it on the AC or the condenser to check them and fix leaks.
 //   Refrigerant bucket: use it on the condenser to fill it.
 // Imported by: main.js (registers the components), tempCalculator.js (getACInfluence)
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { world, system, EquipmentSlot, ItemStack, MolangVariableMap } from "@minecraft/server";
+import { world, system, EquipmentSlot, ItemStack, LiquidType, MolangVariableMap } from "@minecraft/server";
 import { CustomForm, ModalFormData, ObservableString, ObservableBoolean } from "@minecraft/server-ui";
 import {
     fromPalmer, toFahrenheit, isTechnician, DEFAULT_P,
@@ -48,6 +48,13 @@ const FAN_NAME = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
 const FAN_POWER = { low: 0.2, medium: 0.6, high: 1 };  // air and hum
 const FAN_RATE = { low: 0.7, medium: 1, high: 1.4 };   // how fast the room changes
 
+// BTU: how big a room the AC can handle. Only technicians can change it.
+const DEFAULT_BTU = 12000;
+const MIN_BTU = 6000;
+const MAX_BTU = 24000;
+const BTU_STEP = 100;                                  // rounds to the nearest hundred
+const BTU_PER_BLOCK = 100;                             // for each floor block in the room
+
 // Saved on the remote item itself
 const REMOTE_AC_PROP = "tempgui:ac";    // which AC it's paired with (the AC's key)
 const REMOTE_UNIT_PROP = "tempgui:unit"; // "C", "F" or "P"
@@ -55,6 +62,7 @@ const REMOTE_UNIT_PROP = "tempgui:unit"; // "C", "F" or "P"
 const AC_RADIUS = 8;          // blocks from the AC
 const AC_STRENGTH = 1;      // 0–1, how far toward the setpoint
 const AC_INDOORS_ONLY = true; // decide
+const WALLS_BLOCK_AC = true;  // false = cools through walls
 
 // ── Care: filter, refrigerant and temperature limits ──────────────────────────
 const WRENCH_FOR_EVERYONE = false;      // false = only technicians can use the wrench
@@ -244,6 +252,7 @@ function getRate(key, ac) {
     if (isDirty(ac)) {
         rate *= 0.5;
     }
+    rate *= getRoomFit(key, ac);
     if ((ac.refrigerant ?? 100) < REFRIGERANT_LOW) {
         rate *= 0.7;
     }
@@ -253,11 +262,46 @@ function getRate(key, ac) {
     return rate;
 }
 
+// ── BTU and room size ─────────────────────────────────────────────────────────
+const roomSizes = new Map(); // AC key → { tick, floor } (measured in getACInfluence)
+
+function getBtu(ac) {
+    return ac.btu ?? DEFAULT_BTU; // ACs from before this update
+}
+
+// 12000 → "12,000"
+function formatBtu(btu) {
+    return String(btu).replace(/(\d)(?=(\d{3})+$)/g, "$1,");
+}
+
+// How much BTU this room needs, or 0 if it hasn't been measured yet
+function getNeededBtu(key) {
+    return (roomSizes.get(key)?.floor ?? 0) * BTU_PER_BLOCK;
+}
+
+// 1 = strong enough. Less = the room is too big, so it's slower (never under 0.4).
+function getRoomFit(key, ac) {
+    const needed = getNeededBtu(key);
+    return needed === 0 ? 1 : Math.max(0.4, Math.min(1, getBtu(ac) / needed));
+}
+
+// Reads what the technician typed and rounds it to the nearest hundred.
+// Returns null if it isn't a number or it's outside the limits.
+function parseBtu(text) {
+    const clean = String(text).trim().replace(/,/g, "");
+    if (!/^\d+$/.test(clean)) {
+        return null;
+    }
+    const btu = Math.round(Number(clean) / BTU_STEP) * BTU_STEP;
+    return btu >= MIN_BTU && btu <= MAX_BTU ? btu : null;
+}
+
 // Makes the filter dirtier. seconds = 1 normally, or more when time was skipped.
 function wearFilter(key, ac, seconds) {
     const speed = DUSTY_BIOMES.includes(getOutside(key).biomeKey) ? 2 : 1;
+    const airflow = getBtu(ac) / DEFAULT_BTU; // more BTU moves more air, so more dust
     const perSecond = 100 / (FILTER_DAYS * DAY_SECONDS);
-    ac.filter = Math.max(0, (ac.filter ?? 100) - perSecond * speed * seconds);
+    ac.filter = Math.max(0, (ac.filter ?? 100) - perSecond * speed * airflow * seconds);
     needsSave = true;
 }
 
@@ -581,6 +625,9 @@ function checkACWithWrench(player, key) {
     player.sendMessage("§b[TempGUI] AC check");
     player.sendMessage(`§7Filter: §f${filterText(player, ac)}`);
     player.sendMessage(`§7Mode: §f${ac.on ? MODE_NAME[ac.mode] : "Off"}`);
+    const needed = getNeededBtu(key);
+    player.sendMessage(`§7BTU: §f${formatBtu(getBtu(ac))}`);
+    player.sendMessage(`§7Room needs: §f${needed ? `${formatBtu(needed)} BTU` : "Turn the AC on and wait in the room"}`);
     player.sendMessage(`§7Condenser: ${ac.condenser ? "§aLinked" : "§cNot linked"}`);
     player.sendMessage(`§7Problem: ${problem || "§aNone"}`);
 }
@@ -681,6 +728,8 @@ function openRemote(player) {
     const swingHText = new ObservableString("");
     const cleanText = new ObservableString("");
     const cleanShown = new ObservableBoolean(false);
+    const btuText = new ObservableString("");
+    const btuShown = new ObservableBoolean(false);
     const unitText = new ObservableString("");
     const powerText = new ObservableString("");
 
@@ -689,6 +738,9 @@ function openRemote(player) {
         let warning = PROBLEM_TEXT[getProblem(key, ac)];
         if (warning === "" && isDirty(ac)) {
             warning = "§eThe filter is dirty: clean it";
+        }
+        if (warning === "" && ac.on && ac.mode !== "fan" && getRoomFit(key, ac) < 1) {
+            warning = "§eThis room is too big for this AC";
         }
 
         let doing = "";
@@ -709,6 +761,8 @@ function openRemote(player) {
         swingHText.setData(`Left/Right: ${ac.swingH ? "Swing" : "Fixed"}`);
         cleanText.setData(isTechnician(player) ? `Clean filter (${Math.ceil(filter)}%)` : "Clean filter");
         cleanShown.setData(isTechnician(player) || filter < 30);
+        btuText.setData(`BTU: ${formatBtu(getBtu(ac))}`);
+        btuShown.setData(isTechnician(player));
         unitText.setData(`Unit: ${unit}`);
         powerText.setData(ac.on ? "POWER: ON" : "POWER: OFF");
     }
@@ -729,6 +783,7 @@ function openRemote(player) {
     }
 
     let typeTemp = false;                   // true = open "Enter temperature" after closing
+    let typeBtu = false;                    // true = open "Enter BTU" after closing
     refresh();
     const form = new CustomForm(player, "AC Remote")
         .closeButton()
@@ -764,6 +819,10 @@ function openRemote(player) {
                 player.sendMessage("§c[TempGUI] You need a water bucket to wash the filter.");
             }
         }), { visible: cleanShown })
+        .button(btuText, () => {
+            typeBtu = true;
+            form.close();
+        }, { visible: btuShown })
         .button(unitText, press(() => {
             const held = getHeldRemote(player);
             if (held) {
@@ -789,6 +848,9 @@ function openRemote(player) {
         system.clearRun(live);
         if (typeTemp) {
             system.run(() => openEnterTemp(player, key, unit)); // wait a tick between screens
+        }
+        if (typeBtu) {
+            system.run(() => openEnterBtu(player, key));
         }
     }).catch(e => {
         system.clearRun(live);
@@ -817,6 +879,32 @@ function openEnterTemp(player, key, unit) {
                 updateDisplay(key);
             }
             saveACs();
+        }
+        system.run(() => openRemote(player));
+    }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
+}
+
+// "Enter BTU" — technicians only
+function openEnterBtu(player, key) {
+    const ac = acs[key];
+    if (!ac || !isTechnician(player)) {
+        return;
+    }
+    const range = `${formatBtu(MIN_BTU)} to ${formatBtu(MAX_BTU)}`;
+    const form = new ModalFormData()
+        .title("Enter BTU")
+        .textField(`BTU (${range})`, "e.g. 9000", { defaultValue: String(getBtu(ac)) });
+
+    form.show(player).then(res => {
+        if (!res.canceled && res.formValues) {
+            const btu = parseBtu(res.formValues[0]);
+            if (btu === null) {
+                player.sendMessage(`§c[TempGUI] Enter a BTU from ${range}.`);
+            } else {
+                ac.btu = btu;
+                saveACs();
+                player.sendMessage(`§a[TempGUI] This AC is now ${formatBtu(btu)} BTU.`);
+            }
         }
         system.run(() => openRemote(player));
     }).catch(e => console.warn(`[TempGUI] Remote error: ${e}`));
@@ -1107,6 +1195,124 @@ system.beforeEvents.startup.subscribe(({ blockComponentRegistry, itemComponentRe
     itemComponentRegistry.registerCustomComponent(REMOTE_ID, RemoteComponent);
 });
 
+// ── Walls ─────────────────────────────────────────────────────────────────────
+// Air gets past fences, carpets and torches. Full blocks, slabs, stairs, stone walls,
+// glass, and closed doors and trapdoors stop it.
+const SEALED = /(glass|glass_pane|_wall|leaves|leaves_flowered|slab|stairs)$/;
+
+function letsAirThrough(block) {
+    if (!block) {
+        return false;                       // not loaded
+    }
+    if (block.isAir || block.isLiquid) {
+        return true;
+    }
+    if (/door$/.test(block.typeId)) {
+        return block.permutation.getState("open_bit") === true;
+    }
+    if (SEALED.test(block.typeId)) {
+        return false;
+    }
+    return !block.isLiquidBlocking(LiquidType.Water) || block.canContainLiquid(LiquidType.Water);
+}
+
+const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const MAX_AIR_BLOCKS = 1500;                // stop searching here so it doesn't lag
+const MAX_ROOM_BLOCKS = 2500;               // the same, for counting the floor
+
+// Can air get from the player to the AC? Tries the blocks closest to the AC first.
+function findAirPath(dimension, head, ac) {
+    const seen = new Set();
+    const open = [];                        // open[distance] = blocks to try next
+    function add(x, y, z) {
+        const id = `${x}|${y}|${z}`;
+        const dist = Math.abs(x - ac.x) + Math.abs(y - ac.y) + Math.abs(z - ac.z);
+        if (seen.has(id) || Math.hypot(x - ac.x, y - ac.y, z - ac.z) > AC_RADIUS + 2) {
+            return;
+        }
+        seen.add(id);
+        (open[dist] ??= []).push({ x, y, z, dist });
+    }
+    add(Math.floor(head.x), Math.floor(head.y), Math.floor(head.z));
+
+    for (let tries = 0; tries < MAX_AIR_BLOCKS; tries++) {
+        const spot = open.find(list => list?.length > 0)?.pop();
+        if (!spot) {
+            return false;                   // every way is blocked
+        }
+        if (tries > 0 && !letsAirThrough(dimension.getBlock(spot))) {
+            continue;
+        }
+        if (spot.dist <= 1) {
+            return true;                    // next to the AC
+        }
+        for (const [dx, dy, dz] of SIDES) {
+            add(spot.x + dx, spot.y + dy, spot.z + dz);
+        }
+    }
+    return false;
+}
+
+// Counts the floor blocks in the AC's room: starts at the AC and spreads until it hits walls
+function countFloor(dimension, ac) {
+    const seen = new Set([`${ac.x}|${ac.y}|${ac.z}`]);
+    const floor = new Set();
+    const next = [ac];
+    while (next.length > 0 && seen.size < MAX_ROOM_BLOCKS) {
+        const spot = next.pop();
+        floor.add(`${spot.x}|${spot.z}`);
+        for (const [dx, dy, dz] of SIDES) {
+            const near = { x: spot.x + dx, y: spot.y + dy, z: spot.z + dz };
+            const id = `${near.x}|${near.y}|${near.z}`;
+            if (seen.has(id) || Math.hypot(near.x - ac.x, near.y - ac.y, near.z - ac.z) > AC_RADIUS + 2) {
+                continue;
+            }
+            seen.add(id);
+            if (letsAirThrough(dimension.getBlock(near))) {
+                next.push(near);
+            }
+        }
+    }
+    return floor.size;
+}
+
+// Measures the room again every 30 seconds
+function measureRoom(dimension, key, ac) {
+    const last = roomSizes.get(key);
+    if (last && system.currentTick - last.tick < 600) {
+        return;
+    }
+    let floor = 0;                          // 0 = unknown, so it runs at normal speed
+    try {
+        floor = countFloor(dimension, ac);
+    } catch (e) {
+        console.warn(`[TempGUI] Room size error: ${e}`);
+    }
+    roomSizes.set(key, { tick: system.currentTick, floor });
+}
+
+const airPaths = new Map();                 // "player id|AC key" → { tick, found }
+
+// Checks again every 3 seconds, so opening or closing a door works quickly
+function airReaches(player, key, ac) {
+    if (!WALLS_BLOCK_AC) {
+        return true;
+    }
+    const id = `${player.id}|${key}`;
+    const last = airPaths.get(id);
+    if (last && system.currentTick - last.tick < 60) {
+        return last.found;
+    }
+    let found = true;                       // if the check fails, cool anyway
+    try {
+        found = findAirPath(player.dimension, player.getHeadLocation(), ac);
+    } catch (e) {
+        console.warn(`[TempGUI] Wall check error: ${e}`);
+    }
+    airPaths.set(id, { tick: system.currentTick, found });
+    return found;
+}
+
 // ── Used by tempCalculator.js ─────────────────────────────────────────────────
 // Returns { setC, strength, rate, mode } for the nearest running AC in range, or null.
 export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biomeKey) {
@@ -1159,7 +1365,7 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
             saveACs();
             continue;
         }
-        if (!canRun(key, ac)) {
+        if (!canRun(key, ac) || !airReaches(player, key, { x, y, z })) {
             continue;
         }
         best = ac;
@@ -1167,6 +1373,8 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
         bestDist = dist;
     }
     if (bestKey) {
+        const [, x, y, z] = bestKey.split("|");
+        measureRoom(dimension, bestKey, { x: +x, y: +y, z: +z });
         pickAuto(bestKey, best, naturalC);
         updatePower(bestKey, best, roomC);
     }
