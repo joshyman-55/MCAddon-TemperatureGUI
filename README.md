@@ -1,6 +1,6 @@
 # TemperatureGUI — Minecraft Bedrock Temperature Addon
 
-**By Joshyman55** · Current version: **26.5.7** · Script API `@minecraft/server` 2.10.0
+**By Joshyman55** · Current version: **26.6** · Script API `@minecraft/server` 2.10.0
 
 TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
@@ -8,19 +8,19 @@ TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedro
 > **Only download TemperatureGUI from the `main` branch.** Every other branch is off limits, including old version branches like `26.4` and `26.5`, which are outdated and no longer supported, and development branches, which can be unfinished or broken. The `main` branch always has the current official release.
 
 > [!IMPORTANT]
-> **New in 26.6: the Air Conditioning Update ❄️ (now in testing)**
-> Cool or heat your base with a working mini-split AC. [See what's in it](#266--air-conditioning-update).
->
-> **26.6 isn't released yet.** Only the developers are testing it right now, so there's no download yet, and some details may change. The planned release date is December 30, 2026. Until then, use 26.5.7, the current version.
+> **New in 26.6: the Air Conditioning Update ❄️**
+> Cool or heat your base with a working mini-split AC. [See how to set it up](#air-conditioning).
 
 ---
 
 ## Features
 
 - **Three-temperature model**
-  - **Actual Temp:** environment only (biome, time of day, weather, altitude, shelter, hazards)
+  - **Temp:** the outdoor temperature (biome, time of day, weather, altitude)
   - **Body Temp:** your physiological temperature (32.0–43.0 °C / 89.6–109.4 °F), which slowly follows the environment
-  - **Feels Like:** Actual Temp adjusted for humidity and direct contact (fire, lava, snow, ice)
+  - **Feels Like:** what you feel where you are, including indoors, the AC, humidity and direct contact (fire, lava, snow, ice)
+- **Air conditioning:** a mini-split AC, an outdoor condenser and a remote, with five modes
+- **A different morning every day:** the first day starts at the biome's default temperature, and later days are up to 3 °C (5.4 °F) warmer or colder
 - **Biome climates:** every biome has a default, minimum and maximum temperature, with daily variation in intensity
 - **Underground caves stay steady:** cave biomes with a ceiling overhead barely change between day and night
 - **Weather, UV and shelter:** rain and thunder cool you down, sunlight builds UV heat, and a roof overhead moderates the temperature
@@ -31,6 +31,54 @@ TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedro
 - **Armor and enchantments:** armor insulation, Fire Resistance, Fire Protection and Frost Walker
 - **Combat effects:** snowballs chill you; Fire Aspect, Flame arrows and fireballs heat you up
 - **Persistent:** temperature, body temp, humidity, thirst and settings save across relogs
+
+---
+
+## Air Conditioning
+
+### Set it up
+
+1. Put the **air conditioner** on a wall. You need a solid roof no more than 8 blocks above you.
+2. Put the **condenser** outside, with open sky above it, within 32 blocks of the AC.
+3. Use the **remote** on the AC, then on the condenser. Chat tells you when they're linked.
+4. Use the remote in the air to open its screen, and press **Power**. A new AC starts off.
+
+It takes about 2 to 4 minutes to cool a hot room. Watch **Feels** on the HUD, because Temp always shows the outdoor temperature.
+
+### Modes
+
+| Mode | What it does | Needs a condenser |
+|---|---|---|
+| Auto | Picks Cool or Heat for you | Yes |
+| Cool | Cools the room to your number | Yes |
+| Heat | Warms the room to your number | Yes |
+| Fan | Makes Feels up to 2 °C (3.6 °F) cooler | No |
+| Dry | Brings humidity down to 30% | Yes |
+
+In Auto, the remote also shows what it's doing: **Cooling**, **Heating**, **Holding** (it reached your number and keeps it there) or **Resting** (the room is fine without it).
+
+### Good to know
+
+- **Reach:** 8 blocks. Walls, floors, glass and closed doors block it. Open a door and the next room gets it too.
+- **Room size:** one AC handles about 120 floor blocks, like 10 × 12. In a bigger room it's slower.
+- **Filter:** it gets dirty after about 30 Minecraft days of running, or 15 in deserts and badlands. A dirty filter makes the AC half as fast. Put a water bucket in your inventory and press **Clean filter** on the remote.
+- **Refrigerant:** it can slowly leak. If the remote says it's empty, break the AC, put it back, then pair and link it again.
+- **Extreme weather:** the AC shuts off at 60 °C (140 °F) outside, and Heat stops below −30 °C (−22 °F).
+
+> [!CAUTION]
+> **Don't turn it on in the Nether or the End.** In the Nether, the condenser explodes and the AC catches fire, which can spread to wood. In the End, the AC freezes and breaks. It's safe while it's off.
+
+### Crafting
+
+Use a crafting table. Each row goes left to right.
+
+| Item | Top row | Middle row | Bottom row |
+|---|---|---|---|
+| Air Conditioner | iron, iron, iron | copper, blue ice, copper | iron, redstone dust, iron |
+| AC Condenser | iron, copper, iron | copper, block of redstone, copper | iron, iron, iron |
+| AC Remote | empty, glass pane, empty | iron, redstone dust, iron | empty, stone button, empty |
+
+Iron and copper are ingots. You may also see recipes for an AC Wrench and refrigerant items. Regular players can craft them but can't use them in this version.
 
 ---
 
@@ -57,11 +105,14 @@ There are two ways to run each command. Both do the same thing.
 
 Get the `.mcaddon` from the **`main`** branch only (see the warning at the top).
 
-1. Double-click `TemperatureGUI_26.5.7.mcaddon`. Minecraft imports both packs.
+1. Download `TemperatureGUI [26.6].mcaddon` and double-click it. Minecraft imports both packs.
 2. In your world settings, turn on the **Temperature System BP** and **Temperature System RP**.
 3. Under **Experiments**, turn on **Beta APIs** for the `;temp` / `;time` chat commands, or turn on **cheats** to use the `/function` commands instead.
+4. Join the world. Chat should say **[TempGUI] v26.6.0 loaded!**
 
-**Requirements:** Minecraft Bedrock Edition 1.21.0 or newer.
+**Updating an old world:** back it up first. If chat doesn't show 26.6.0, go to the world settings, turn both packs off, then turn them on again.
+
+**Requirements:** the latest version of Minecraft Bedrock Edition.
 
 ---
 
@@ -71,7 +122,7 @@ Get the `.mcaddon` from the **`main`** branch only (see the warning at the top).
 |---|---|---|---|
 | Frozen (ice spikes, frozen peaks…) | −18 °C / 0 °F | −30 °C / −22 °F | −10 °C / 14 °F |
 | Snowy | −10 °C / 14 °F | −20 °C / −4 °F | −2 °C / 28 °F |
-| **Ice Caves** *(new)* | −5 °C / 23 °F | −10 °C / 14 °F | −1 °C / 30 °F |
+| **Ice Caves** | −5 °C / 23 °F | −10 °C / 14 °F | −1 °C / 30 °F |
 | Taiga | 5 °C / 41 °F | −8 °C / 18 °F | 12 °C / 54 °F |
 | Hills | 8 °C / 46 °F | −2 °C / 28 °F | 16 °C / 61 °F |
 | Pale Garden | 10 °C / 50 °F | 0 °C / 32 °F | 16 °C / 61 °F |
@@ -278,23 +329,29 @@ Versions follow **26.x.y**:
 - Fixed temperature and humidity following the wrong weather in those cases
 
 ### 26.6 — Air Conditioning Update
-**26.6 (in testing, will be released on December 30, 2026)**
+**26.6 (December 30, 2026)**
 
-> ⚠️ **Testing phase:** only the developers can test 26.6 right now. There's no `.mcaddon` for it on any branch. It will be on `main` when it's released.
-
+*New*
 - **Air conditioner:** a wall-mounted mini-split that cools or heats players within 8 blocks who have a roof overhead
-- **Temperature display:** the AC's screen shows its mode and set temperature in °C (0.5° steps) or °F (whole degrees)
 - **Condenser:** the outdoor unit; each AC needs its own, linked within 32 blocks and with open sky above it. Without one, only Fan works
-- **Starts off:** a new AC stays off until you turn it on with the remote
-- **AC remote:** pairs with an AC and links its condenser; sets the temperature from 15.5 to 32 °C (60 to 90 °F), mode, unit and power. Each remote remembers its own unit
-- **Four modes:** Cool only lowers the room's temperature, Heat only raises it, Fan makes Feels Like up to 2 °C (3.6 °F) cooler, and Dry brings humidity down to 30%
-- **HUD change:** Temp now always shows the outdoor temperature, and Feels Like covers wherever you are, including indoors with the AC on
-- Lava, fire, magma and water still override the AC
+- **AC remote:** pairs with an AC and links its condenser; sets the temperature from 15.5 to 32 °C (60 to 90 °F), mode, fan, swing, unit and power. Each remote remembers its own unit
+- **Five modes:** Auto, Cool, Heat, Fan and Dry
+- **Inverter:** the AC works hard at first, then gets softer and quieter near your number
+- **Fan speed and swing:** Auto, Low, Medium and High, with up/down and left/right airflow
+- **Temperature display:** the AC's screen shows its mode and set temperature in °C (0.5° steps) or °F (whole degrees)
+- **Walls matter:** walls, floors, glass and closed doors block the AC, and open doors let it through
+- **Room size:** each AC has a BTU number, and it's slower in a room that's too big for it
+- **Upkeep:** the filter gets dirty and can be washed, and refrigerant can leak
+- **Extreme heat and cold:** the AC shuts off to protect itself, and it's destroyed if you run it in the Nether or the End
 - Airflow you can see, tinted by mode, and separate sounds for cooling, heating, the fan, the condenser and the power button
-- Crafting recipes for the air conditioner, condenser and remote
 - Added `@minecraft/server-ui` 2.1.0 for the remote's screen, which stays open while you press buttons
 
-Until then, 26.5.7 is the current version.
+*Changes*
+- Temp on the HUD now always shows the outdoor temperature, and Feels Like covers wherever you are
+- The first day starts at the biome's default temperature. Later days are up to 3 °C (5.4 °F) warmer or colder
+- After you sleep, Temp and Feels Like go straight to the morning numbers
+- The "loaded" message in chat now shows when you join
+- Lava, fire, magma and water still override the AC
 
 ---
 
@@ -315,9 +372,22 @@ TemperatureGUI, including its scripts, behavior pack, resource pack, textures an
 - Sell the addon or include it in paid content, bundles or modpacks
 - Claim the addon or any part of it as your own
 
-To request permission, contact Joshyman55 first. Permission is only valid if given in writing.
+To request permission, [contact Joshyman55](#contact) first. Permission is only valid if given in writing.
 
-*Minecraft is a trademark of Mojang Synergies AB. TemperatureGUI is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft.*
+**NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
+
+*Minecraft is a trademark of Mojang Synergies AB.*
+
+---
+
+## Contact
+
+TemperatureGUI is made and published by **Joshyman55**, who is responsible for this addon.
+
+- **Bugs and questions:** open an [issue](https://github.com/joshyman-55/MCAddon-TemperatureGUI/issues) on this page
+<!-- When you have an email for the addon, add it here and delete these arrows:
+- **Email:** your-addon-email@example.com
+-->
 
 ---
 
@@ -356,7 +426,7 @@ Yes. If something breaks, turn off the other addons first. Addons that also chan
 Not without written permission, even if it's small. You're welcome to make your own version of an idea from scratch.
 
 **11. I found a bug. What should I do?**
-Report it to Joshyman55 with your TemperatureGUI version, your device and what you were doing. Please be respectful. Clear reports get fixed faster.
+Open an [issue](https://github.com/joshyman-55/MCAddon-TemperatureGUI/issues) with your TemperatureGUI version, your device and what you were doing. Please be respectful. Clear reports get fixed faster.
 
 **12. Can I upload it to another website or app?**
 No. Old and changed copies cause problems for players. Link to this page instead.
