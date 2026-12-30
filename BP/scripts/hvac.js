@@ -1253,8 +1253,17 @@ function findAirPath(dimension, head, ac) {
     return false;
 }
 
-// Counts the floor blocks in the AC's room: starts at the AC and spreads until it hits walls
+// Counts the floor blocks in the AC's room: starts at the AC and spreads until it hits walls.
+// Spots under the open sky are outdoors, so an open door or window doesn't count the street.
 function countFloor(dimension, ac) {
+    const roofs = new Map();                // "x|z" → height of the highest block there
+    function hasRoof(spot) {
+        const id = `${spot.x}|${spot.z}`;
+        if (!roofs.has(id)) {
+            roofs.set(id, dimension.getTopmostBlock({ x: spot.x, z: spot.z })?.location.y ?? -Infinity);
+        }
+        return roofs.get(id) > spot.y;
+    }
     const seen = new Set([`${ac.x}|${ac.y}|${ac.z}`]);
     const floor = new Set();
     const next = [ac];
@@ -1268,7 +1277,7 @@ function countFloor(dimension, ac) {
                 continue;
             }
             seen.add(id);
-            if (letsAirThrough(dimension.getBlock(near))) {
+            if (hasRoof(near) && letsAirThrough(dimension.getBlock(near))) {
                 next.push(near);
             }
         }
