@@ -1370,9 +1370,13 @@ function enterRoom(player, key, ac, roomC, naturalC) {
 // Returns the new temperature if the player just walked out
 function leaveRoom(player, indoors, naturalC) {
     const last = lastRoom.get(player.id);
-    lastRoom.set(player.id, null);
     const ac = acs[last];
-    if (!ac?.on || !canRun(last, ac)) {
+    const running = ac?.on && canRun(last, ac);
+    if (last && indoors && !running) {
+        return null;
+    }
+    lastRoom.set(player.id, null);
+    if (!last) {
         return null;
     }
 
@@ -1380,6 +1384,7 @@ function leaveRoom(player, indoors, naturalC) {
     const p = player.location;
     const dist = Math.hypot(p.x - x , p.y - y, p.z - z);
     if (indoors && dist > AC_RADIUS) {
+        lastRoom.set(player.id, "far");
         return null;
     }
     return { mode: null, rate: 1, snapC: naturalC };
