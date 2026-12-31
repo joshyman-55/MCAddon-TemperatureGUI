@@ -1,6 +1,6 @@
 # TemperatureGUI — Minecraft Bedrock Temperature Addon
 
-**By Joshyman55** · Current version: **26.6** · Script API `@minecraft/server` 2.10.0
+**By Joshyman55** · Current version: **26.6.1** · Script API `@minecraft/server` 2.10.0
 
 TemperatureGUI adds a dynamic temperature and survival system to Minecraft Bedrock Edition. Every biome has its own climate with a day/night swing, weather and shelter change how hot or cold it feels, and your body reacts over time with frostbite, heatstroke and thirst.
 
@@ -105,12 +105,12 @@ There are two ways to run each command. Both do the same thing.
 
 Get the `.mcaddon` from the **`main`** branch only (see the warning at the top).
 
-1. Download `TemperatureGUI [26.6].mcaddon` and double-click it. Minecraft imports both packs.
+1. Download `TemperatureGUI [26.6.1].mcaddon` and double-click it. Minecraft imports both packs.
 2. In your world settings, turn on the **Temperature System BP** and **Temperature System RP**.
 3. Under **Experiments**, turn on **Beta APIs** for the `;temp` / `;time` chat commands, or turn on **cheats** to use the `/function` commands instead.
-4. Join the world. Chat should say **[TempGUI] v26.6.0 loaded!**
+4. Join the world. Chat should say **[TempGUI] v26.6.1 loaded!**
 
-**Updating an old world:** back it up first. If chat doesn't show 26.6.0, go to the world settings, turn both packs off, then turn them on again.
+**Updating an old world:** back it up first. If chat doesn't show 26.6.1, go to the world settings, turn both packs off, then turn them on again.
 
 **Requirements:** the latest version of Minecraft Bedrock Edition.
 
@@ -352,6 +352,12 @@ Versions follow **26.x.y**:
 - After you sleep, Temp and Feels Like go straight to the morning numbers
 - The "loaded" message in chat now shows when you join
 - Lava, fire, magma and water still override the AC
+
+**26.6.1 (December 30, 2026)**
+- Fixed Feels Like changing slowly when you walk into or out of a room with an AC. It now changes to the new temperature within a few seconds
+- This works with the AC on or off, and when you leave a big house from far away from the AC
+- Each room with an AC keeps its own temperature while you're gone. It's saved with the world
+- Turning an AC on or off while you're inside still changes the room slowly
 
 ---
 
