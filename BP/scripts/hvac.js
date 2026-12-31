@@ -15,6 +15,7 @@ import {
     fromPalmer, toFahrenheit, isTechnician, DEFAULT_P,
     nextUnit, formatSetpoint, stepSetpoint, parseSetpoint, rangeText
 } from "./units.js";
+import { HUMIDITY_LERP_RATE } from "./playerState.js";
 
 const AC_ID = "tempgui:ac";
 const REMOTE_ID = "tempgui:ac_remote";
@@ -135,6 +136,9 @@ function loadACs() {
         }
         if (ac.room) {
             roomTemps.set(key, { ...ac.room, tick: system.currentTick });
+        }
+        if (ac.humid) {
+            roomHumidity.set(key, { ...ac.humid, tick: system.currentTick });
         }
     }
 }
@@ -1330,6 +1334,11 @@ function airReaches(player, key, ac) {
 const roomTemps = new Map();
 const lastRoom = new Map();
 
+// Keeps a number between a and b
+function between(value, a, b) {
+    return Math.max(Math.min(a, b), Math.min(Math.max(a, b), value));
+}
+
 // Remembers the room's temperature, and saves it with the AC
 function setRoom(key, ac, c, naturalC) {
     roomTemps.set(key, { c, naturalC, tick: system.currentTick });
@@ -1347,6 +1356,10 @@ function setRoom(key, ac, c, naturalC) {
 function updateRoom(key, ac) {
     if (!ac) {
         return;
+    }
+    const humid = roomHumidity.get(key);
+    if (humid) {
+        setHumidity(key, ac, getHumidityNow(key, ac, humid.naturalH), humid.naturalH);
     }
     const room = roomTemps.get(key);
     let c = null;
@@ -1380,7 +1393,7 @@ function getRoomTemp(key, ac, naturalC) {
     const rate = running ? getRate(key, ac) : 1;
     const left = Math.pow(1 - 0.025 * rate, seconds);
     if (!running && room.c !== null) {
-        return naturalC + (room.c - room.naturalC) * left;
+        return between(naturalC + (room.c - room.naturalC) * left, room.c, naturalC);
     }
     return goal + (start - goal) * left;
 }
@@ -1415,6 +1428,48 @@ function leaveRoom(player, indoors, naturalC) {
         return null;
     }
     return { mode: null, rate: 1, snapC: naturalC };
+}
+
+// ── Room humidity ─────────────────────────────────────────────────────────────
+const DRY_HUMIDITY = 30;        // what Dry aims for
+const roomHumidity = new Map(); // AC key → { h, naturalH, tick }
+
+// Remembers the room's humidity, and saves it with the AC
+function setHumidity(key, ac, h, naturalH) {
+    roomHumidity.set(key, { h, naturalH, tick: system.currentTick });
+    const humid = { h: Math.round(h), naturalH: Math.round(naturalH) };
+    if (ac.humid?.h !== humid.h || ac.humid?.naturalH !== humid.naturalH) {
+        ac.humid = humid;
+        needsSave = true;
+    }
+}
+
+// How humid the room is right now, even if nobody was in it
+function getHumidityNow(key, ac, naturalH) {
+    const humid = roomHumidity.get(key);
+    if (!humid) {
+        return naturalH;
+    }
+    const seconds = (system.currentTick - humid.tick) / 20;
+    const left = Math.pow(1 - HUMIDITY_LERP_RATE, seconds);
+    if (ac.on && ac.mode === "dry" && canRun(key, ac)) {
+        const goal = Math.min(naturalH, DRY_HUMIDITY);
+        return goal + (humid.h - goal) * left;
+    }
+    return between(naturalH + (humid.h - humid.naturalH) * left, humid.h, naturalH);
+}
+
+// Used by main.js. snap = the player just walked in or out.
+export function getRoomHumidity(player, h, naturalH, snap) {
+    const key = lastRoom.get(player.id);
+    const ac = acs[key];
+    if (snap) {
+        h = ac ? getHumidityNow(key, ac, naturalH) : naturalH;
+    }
+    if (ac) {
+        setHumidity(key, ac, h, naturalH);
+    }
+    return h;
 }
 
 // Returns { setC, strength, rate, mode } for the nearest running AC in range, or null.

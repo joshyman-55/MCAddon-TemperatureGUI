@@ -25,7 +25,7 @@ import { getArmorTempModifier, getFireProtectionCap, getFrostWalkerCap } from ".
 import { isPlayerBurning } from "./hazardDetection.js";
 import { registerSnowballEffect } from "./snowballEffect.js";
 import { registerFireEnchantEffect } from "./fireEnchantsEffect.js";
-import "./hvac.js";
+import { getRoomHumidity } from "./hvac.js";
 import { usesPalmer, isTechnician, PALMER_TAG } from "./units.js";
 
 world.afterEvents.worldLoad.subscribe(() => {
@@ -658,10 +658,14 @@ world.afterEvents.worldLoad.subscribe(() => {
 
                 // ── Humidity — lags toward a biome/weather/indoor target ──────────
                 let humidityTarget = getHumidityTarget(result.biomeKey, result.inWater, result.weather, result.indoors);
+                const naturalHumidity = humidityTarget;
                 if (result.acMode === "dry") {
                     humidityTarget = Math.min(humidityTarget, 30);
                 }
-                const currentHumidity = playerHumidity.get(player.id) ?? humidityTarget;
+                let currentHumidity = playerHumidity.get(player.id) ?? humidityTarget;
+                if (!result.inWater) {
+                    currentHumidity = getRoomHumidity(player, currentHumidity, naturalHumidity, result.acSnap);
+                }
                 const newHumidity = calculateHumidity(currentHumidity, humidityTarget, HUMIDITY_LERP_RATE);
                 playerHumidity.set(player.id, newHumidity);
                 playerLastWeather.set(player.id, result.weather);
