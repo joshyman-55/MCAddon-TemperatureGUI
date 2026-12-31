@@ -1,757 +1,444 @@
-// ── main.js ───────────────────────────────────────────────────────────────────
-// 26.6.1 ENTRY POINT — registered in manifest.json as scripts.entry_point.
-// Modern era rewrite: API 2.x, dynamic properties, native getBiome() only.
+// ── tempCalculator.js ─────────────────────────────────────────────────────────
+// Core temperature calculation. Takes current player state and returns the
+// new target temperature and lerp rate after applying all modifiers:
+// biome, altitude, sun/UV, hazards, indoors, water, campfire, snow contact.
+// Imported by: main.js
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { world, system } from "@minecraft/server";
+import { world } from "@minecraft/server";
 import { BIOME_DATA } from "./biomeData.js";
 import { getBiomeKey } from "./biomeDetection.js";
-import { calculateTemperature, calculateBodyTemp, getBodyTempTarget, getHumidityTarget, calculateHumidity, calculateFeelsLike, toFahrenheit, roundToTenth } from "./tempCalculator.js";
-import { getNearestGroundBlocks } from "./blockUtils.js";
+import { getDistanceToGround } from "./blockUtils.js";
 import {
-    playerTemp, playerBodyTemp, playerHumidity, playerUV, playerColdTime, playerHeatTime, playerHydration,
-    playerThirst, playerThirstExhaustion, THIRST_MAX, THIRST_EXHAUSTION_THRESHOLD,
-    EXHAUSTION_SPRINT, /* EXHAUSTION_JUMP, EXHAUSTION_SPRINT_JUMP, */
-    EXHAUSTION_MINE_BLOCK, EXHAUSTION_PER_DAMAGE, EXHAUSTION_DRY_AIR,
-    playerLastBiome, playerUseFahrenheit, playerTimeFormat, SPAWN_TEMP,
-    playerRespawnGrace, RESPAWN_GRACE_TICKS, playerPreDeathTemp,
-    BODY_TEMP_LERP_RATE, HUMIDITY_LERP_RATE,
-    playerFireSpike, playerSnowSpike, playerBurialTime, playerActivityHeat,
-    ensurePlayerState, clearPlayerState,
-    savePersistedState, loadPersistedState
-} from "./playerState.js";
-import { applyFrostbite, applyHeatstroke, applyDehydration } from "./effectsHandler.js";
-import { getArmorTempModifier, getFireProtectionCap, getFrostWalkerCap } from "./armorDetector.js";
-import { isPlayerBurning } from "./hazardDetection.js";
-import { registerSnowballEffect } from "./snowballEffect.js";
-import { registerFireEnchantEffect } from "./fireEnchantsEffect.js";
-import { getRoomHumidity } from "./hvac.js";
-import { usesPalmer, isTechnician, PALMER_TAG } from "./units.js";
+    isInLava, isNearLava, isOnFire, isOnMagma,
+    isIndoors, getSnowContact, getCampfireProximity,
+    getWaterTemp, getNearbyIceCount
+} from "./hazardDetection.js";
+import { playerRespawnGrace, playerPreDeathTemp, playerFireSpike } from "./playerState.js";
+import { getACInfluence } from "./hvac.js";
 
-world.afterEvents.worldLoad.subscribe(() => {
+// ── Unit helpers ──────────────────────────────────────────────────────────────
 
-    registerSnowballEffect();
-    registerFireEnchantEffect();
+export function toFahrenheit(c) {
+    return (c * 9 / 5) + 32;
+}
 
-    // ── Smooth display temp (separate from simulation temp) ───────────────────────
-    // playerTemp = actual simulation value, updated every 20 ticks
-    // playerDisplayTemp = what the HUD shows, lerped every tick toward playerTemp
-    // This eliminates the "skip every second" visual artifact
-    const playerDisplayTemp = new Map();
-    const playerOutdoorTemp = new Map();
-    const playerRestoreDone = new Set();
-    const playerLastWeather = new Map();
-    const playerSleepResetDay = new Map(); // one sleep reset per night per player
-    // ── World weather tracking (fixed in 26.5.7) ──────────────────────────────────
-    // dimension.getWeather() is beta-only, and the weatherChange event doesn't fire
-    // when players sleep through rain (MCPE-238521) or on /toggledownfall. So the
-    // real weather is checked once per second with a filter in entities/player.json.
-    // The event below is only a backup if another addon replaces player.json.
-    let currentWorldWeather = "clear";
-    const WEATHER_VALUES = { 1: "clear", 2: "rain", 3: "thunder" }; // tempgui:weather
+export function roundToTenth(value) {
+    return Math.round(value * 10) / 10;
+}
 
-    function readWeather(player) {
-        if (player.dimension.id !== "minecraft:overworld") return currentWorldWeather;
+// Full 24-hour cosine curve.
+// Returns +1 at midday (MC time 6000), -1 at midnight (MC time 18000).
+// Gradual rise from sunrise, gradual fall through sunset into night.
+export function getDailyTempCurve(time) {
+    return Math.cos(((time - 6000) / 24000) * Math.PI * 2);
+}
+
+// ── Daily variety ─────────────────────────────────────────
+// −3 to +3 °C for this day. Same for everyone in the world.
+// The first day is always 0, so a new world starts at the biome's default.
+function getDayShift(day) {
+    if (day <= 0) {
+        return 0;
+    }
+
+    let n = day + 1;
+    for (const letter of String(world.seed)) {
+        n = Math.imul(n ^ letter.charCodeAt(0), 2654435761);
+    }
+
+    // These 3 lines scramble the number, so keep them as they are
+    n ^= n >>> 15;
+    n = Math.imul(n, 2246822519);
+    n ^= n >>> 13;
+
+    return ((n >>> 0) / 4294967295) * 6 - 3;
+}
+
+// ── Main calculation — produces ACTUAL TEMP ────────────────────────────────
+// Call once per heavy-calc tick (every 20 ticks).
+// This function computes Actual Temp only (env/ambient) — the first of the
+// three-temp model. Body Temp (lags this) and Feels Like (derived display
+// value) are computed downstream, not here.
+// Returns everything the GUI needs: new temp, UV, biome key, and all flags.
+
+export function calculateTemperature(player, current, uv, lastBiomeKey, time, worldWeather = "clear") {
+    const biomeKey = getBiomeKey(player, lastBiomeKey);
+    const biome = BIOME_DATA[biomeKey] ?? BIOME_DATA.plains;
+    const isSpecialDim = biomeKey === "nether" || biomeKey === "end";
+    const CAVE_BIOMES = ["sulfur", "lush", "dripstone", "deepdark", "icecaves"];
+    let isCave = false;
+    if (CAVE_BIOMES.includes(biomeKey)) {
         try {
-            const checked = WEATHER_VALUES[player.getProperty("tempgui:weather")];
-            if (checked) currentWorldWeather = checked;
-            player.triggerEvent("tempgui:check_weather"); // result is read next second
-        } catch { /* player.json replaced by another addon — use the event value */ }
-        return currentWorldWeather;
-    }
-
-    try {
-        world.afterEvents.weatherChange.subscribe((event) => {
-            const w = event.newWeather;
-            currentWorldWeather = w === "Thunder" ? "thunder"
-                : w === "Rain" ? "rain"
-                : "clear";
-        });
-    } catch (e) {
-        world.sendMessage("§e[Warn] weatherChange event unavailable: " + e);
-    }
-    const playerContactHeat = new Map();
-    const playerContactCold = new Map();
-
-    // ── HUD color helpers ─────────────────────────────────────────────────────────
-
-    function getTempColor(c) {
-        if (c <= 0) return "§d"; // purple  — freezing
-        if (c <= 9) return "§b"; // blue    — very cold
-        if (c <= 15) return "§a"; // green   — cool
-        if (c <= 25) return "§e"; // yellow  — warm
-        if (c <= 35) return "§6"; // orange  — hot
-        return "§c";              // red     — dangerous
-    }
-
-    function getWeatherString(weather) {
-        if (weather === "thunder") return "§bThunder";
-        if (weather === "rain") return "§9Rain";
-        return "§fClear";
-    }
-
-    function getTimeColor(time) {
-        if (time >= 23000 || time < 1000) return "§6";
-        if (time < 11000) return "§e";
-        if (time < 13000) return "§6";
-        return "§9";
-    }
-
-    function getTimeString(time) {
-        const totalMinutes = ((time + 6000) % 24000) / 24000 * 1440;
-        let hours = Math.floor(totalMinutes / 60) % 24;
-        const mins = Math.floor(totalMinutes % 60);
-        const ampm = hours >= 12 ? "PM" : "AM";
-        hours = hours % 12 || 12;
-        return `${hours}:${mins < 10 ? "0" : ""}${mins} ${ampm}`;
-    }
-
-    function getTimeString24(time) {
-        const totalMinutes = ((time + 6000) % 24000) / 24000 * 1440;
-        const hours = Math.floor(totalMinutes / 60) % 24;
-        const mins = Math.floor(totalMinutes % 60);
-        return `${hours}:${mins < 10 ? "0" : ""}${mins}`;
-    }
-
-    function getTimeStringMilitary(time) {
-        const totalMinutes = ((time + 6000) % 24000) / 24000 * 1440;
-        const hours = Math.floor(totalMinutes / 60) % 24;
-        const mins = Math.floor(totalMinutes % 60);
-        return `${hours < 10 ? "0" : ""}${hours}:${mins < 10 ? "0" : ""}${mins}`;
-    }
-
-    function addThirstExhaustion(player, amount) {
-        const current = playerThirstExhaustion.get(player.id) ?? 0;
-        let updated = current + amount;
-
-        if (updated >= THIRST_EXHAUSTION_THRESHOLD) {
-            updated -= THIRST_EXHAUSTION_THRESHOLD;
-            const thirst = playerThirst.get(player.id) ?? THIRST_MAX;
-            playerThirst.set(player.id, Math.max(0, thirst - 1));
+            const top = player.dimension.getTopmostBlock ({ x: player.location.x, z: player.location.z });
+            isCave = !!top && top.location.y > player.location.y + 1;
+        } catch (e) {
+            isCave = true; // assumes underground if getTopmostBlock fails (e.g. in The End)
         }
-
-        playerThirstExhaustion.set(player.id, updated);
     }
 
-    // ── Events ────────────────────────────────────────────────────────────────────
+    // ── Base temperature from biome + daily curve ─────────────────────────────
+    let target = biome.default;
 
-    world.afterEvents.playerSpawn.subscribe((event) => {
-        const isNew = !playerTemp.has(event.player.id);
-        
-        if (event.initialSpawn) {
-            event.player.sendMessage("§a[TempGUI] v26.6.1 loaded!");
-        }
+    if (!isSpecialDim) {
+        const tempCurve = getDailyTempCurve(time) * (isCave ? 0.25 : 1);
 
-        ensurePlayerState(event.player);
+        // ── Day intensity — varies each day, rarely hits true extremes ─────────
+        const dayNumber = Math.floor(world.getAbsoluteTime() / 24000);
+        const dayRng = ((dayNumber * 2654435761) >>> 0) / 4294967295;
+        const dayIntensity = 0.3 + (dayRng * 0.7); // 0.30 to 1.0
 
-        let restored = false;
-        if (isNew) {
-            playerRestoreDone.add(event.player.id);
-            restored = loadPersistedState(event.player) === true;
-        }
-
-        const biomeKey = getBiomeKey(event.player, playerLastBiome.get(event.player.id));
-        const biome = BIOME_DATA[biomeKey] ?? BIOME_DATA.plains;
-
-        if (isNew && !restored) {
-            // First ever join — start at biome default
-            playerTemp.set(event.player.id, biome.default);
-            playerDisplayTemp.set(event.player.id, biome.default);
-        } else if (isNew && restored) {
-            // Player state was restored from a previous session — leave temp alone
-            playerDisplayTemp.set(event.player.id, playerTemp.get(event.player.id));
-        } else if (!event.initialSpawn) {
-            // Respawn after death — use safe category temp
-            const hotBiomes = ["desert", "nether", "savanna", "badlands", "jungle"];
-            const coldBiomes = ["taiga", "snowy", "frozen", "hills"];
-            const specialBiomes = ["end", "deepdark"];
-
-            let spawnTemp;
-            if (hotBiomes.includes(biomeKey)) spawnTemp = 28;
-            else if (coldBiomes.includes(biomeKey)) spawnTemp = 5;
-            else if (specialBiomes.includes(biomeKey)) spawnTemp = 10;
-            else spawnTemp = 18;
-            // Fit the number inside this biome's range (Nether and End stay safe)
-            if (biomeKey !== "nether" && biomeKey !== "end") {
-                spawnTemp = Math.max(biome.min, Math.min(biome.max, spawnTemp));
-            }
-
-            // ── Body Temp & Humidity — also reset on respawn, same as Actual Temp ──
-            // Prevents carrying over dangerous body temp or extreme humidity from
-            // the moment of death into the fresh respawn.
-            playerBodyTemp.set(event.player.id, 37);
-            playerHumidity.set(event.player.id, 50);
-
-            // ── Thirst — respawn with a full bar (like vanilla hunger), otherwise
-            // you'd respawn still nauseous/weak from dehydration.
-            playerThirst.set(event.player.id, THIRST_MAX);
-            playerThirstExhaustion.set(event.player.id, 0);
-
-            playerTemp.set(event.player.id, spawnTemp);
-            playerDisplayTemp.set(event.player.id, spawnTemp);
-            playerOutdoorTemp.delete(event.player.id); // forget the place where they died
-            playerUV.set(event.player.id, 0);
-            playerColdTime.set(event.player.id, 0);
-            playerHeatTime.set(event.player.id, 0);
-            playerRespawnGrace.set(event.player.id, RESPAWN_GRACE_TICKS);
-        }
-        // else: returning player (initialSpawn=true but already has state) — leave temp alone
-    });
-
-    world.afterEvents.playerLeave.subscribe((event) => {
-        clearPlayerState(event.playerId);
-        playerDisplayTemp.delete(event.playerId);
-        playerOutdoorTemp.delete(event.playerId);
-        playerRestoreDone.delete(event.playerId);
-        playerContactHeat.delete(event.playerId);
-        playerContactCold.delete(event.playerId);
-        playerLastWeather.delete(event.playerId);
-        playerSleepResetDay.delete(event.playerId);
-    });
-
-    // Save temp and biome before death — fire and lava deaths don't restore
-    const FIRE_LAVA_CAUSES = ["fire", "fireTick", "lava", "magma", "onFire"];
-    world.afterEvents.entityDie.subscribe((event) => {
-        const entity = event.deadEntity;
-        if (entity.typeId !== "minecraft:player") return;
-        const cause = event.damageSource?.cause ?? "";
-        if (FIRE_LAVA_CAUSES.includes(cause)) {
-            // Fire/lava death — null means no snap on grace end
-            playerPreDeathTemp.set(entity.id, null);
+        if (tempCurve >= 0) {
+            target = biome.default + (tempCurve * (biome.max - biome.default) * dayIntensity);
         } else {
-            // Save temp AND biome at time of death
-            playerPreDeathTemp.set(entity.id, {
-                temp: playerTemp.get(entity.id) ?? null,
-                biome: playerLastBiome.get(entity.id) ?? null
-            });
+            target = biome.default + (tempCurve * (biome.default - biome.min) * dayIntensity);
         }
-    });
-
-    // Sleeping resets UV, cold time and heat time — limited to once per night per
-    // player so entering/leaving a bed repeatedly can't be used as an infinite reset.
-    // Temp and Feels Like get the morning numbers in the main tick (timeSkipped).
-    try {
-        world.afterEvents.playerSleepStateChange.subscribe((event) => {
-            if (!event.isSleeping) return;
-            const player = event.player;
-            const day = Math.floor(world.getAbsoluteTime() / 24000);
-            if (playerSleepResetDay.get(player.id) === day) return;
-            playerSleepResetDay.set(player.id, day);
-            playerUV.set(player.id, 0);
-            playerColdTime.set(player.id, 0);
-            playerHeatTime.set(player.id, 0);
-        });
-    } catch (e) {
-        world.sendMessage("§e[Warn] playerSleepStateChange unavailable: " + e);
+        const mix = Math.max(0, (time - 18000) / 6000);
+        const dayShift = getDayShift(dayNumber) * (1 - mix) + getDayShift(dayNumber + 1) * mix;
+        target += dayShift * (isCave ? 0.25 : 1);
     }
 
-    // ── Drinking — potions/water bottles and milk hydrate (+2 thirst, +1 hydration charge).
-    // WATER_ONLY = false  → any potion hydrates (this is the behaviour that worked in 26.5.1).
-    // WATER_ONLY = true   → bottles that report a real effect (healing, poison...) don't hydrate.
-    //                       Flip it only after checking what your bottles report (debug below).
-    const WATER_ONLY = false;
-    world.afterEvents.itemCompleteUse.subscribe((event) => {
-        const item = event.itemStack;
-        const source = event.source;
-        if (!item || !source) return;
-
-        // What does this potion report? (empty = plain bottle, e.g. water)
-        let effectId = "";
-        if (item.typeId === "minecraft:potion") {
-            try {
-                effectId = String(item.getComponent("minecraft:potion")?.potionEffectType?.id ?? "").toLowerCase();
-            } catch { }
+    // ── UV accumulation ───────────────────────────────────────────────────────
+    if (isSpecialDim) {
+        uv = Math.max(0, uv - 0.1);
+    } else {
+        const sunStrength = Math.max(0, getDailyTempCurve(time));
+        if (sunStrength === 0 || isCave) {
+            uv = Math.max(0, uv - 0.05);
+        } else {
+            uv = Math.min(10, uv + sunStrength * 0.03);
         }
+        const isColdBiome = biome.default <= 0;
+        const isBeach = biomeKey === "beach";
+        target += isColdBiome ? uv * 0.2 : isBeach ? uv * 0.4 : uv * 0.5;
+    }
 
-        // Debug (only for players tagged with /tag @s add tempgui_debug): fires on EVERY finished
-        // item, so if nothing prints when you drink, the event itself isn't firing.
-        try {
-            if (source.hasTag("tempgui_debug")) {
-                source.sendMessage(`§7[DEBUG] itemCompleteUse: ${item.typeId} | effectId: '${effectId}' | thirst: ${playerThirst.get(source.id)}`);
+    // ── Clamp to biome min/max ────────────────────────────────────────────────
+    if (!isSpecialDim) {
+        target = Math.max(biome.min - 10, Math.min(biome.max + 5, target));
+    }
+
+    // ── Altitude cooling — applied after the clamp above (the weather clamp below
+    // re-applies the biome floor, which only matters at extreme altitude) ──────
+    const playerY = player.location.y;
+    if (!isSpecialDim) {
+        const altitudeDrop = Math.max(0, (playerY - 300) * 0.234);
+        target = Math.max(-89, target - altitudeDrop);
+    }
+
+    // ── Hazard overrides ──────────────────────────────────────────────────────
+    const inLava = isInLava(player);
+    const nearLava = isNearLava(player);
+    const onFire = isOnFire(player);
+    const onMagma = isOnMagma(player);
+    const inWater = player.isInWater;
+    const spike = playerFireSpike.get(player.id);
+
+    if (inLava) target = Math.max(biome.default, 100);
+    else if (nearLava) target = Math.max(target, 60);
+    else if (onMagma) target = Math.max(target, 75);
+
+    // ── Weather modifier — passed in from main.js, tracked via the
+    // weatherChange event since getWeather() isn't callable on this version.
+    let weather = null;
+    if (!isSpecialDim && !inLava && !nearLava && !onFire) {
+        weather = worldWeather === "clear" ? null : worldWeather;
+        if (weather === "thunder") target -= 10;
+        else if (weather === "rain") {
+            target -= biome.default <= 0 ? 14 : 6;
+        }
+        target = Math.max(biome.min - 10, Math.min(biome.max + 5, target));
+    }
+
+    const outdoorTemp = target;
+    // ── Indoors moderates temperature toward biome-aware comfort ──────────────
+    const indoors = isIndoors(player);
+    if (indoors && !inLava && !nearLava && !onFire && !onMagma && !inWater) {
+        const comfortTemp = 22;
+        const indoorTarget = biome.default > comfortTemp
+            ? Math.max(comfortTemp, biome.default * 0.75)
+            : Math.min(comfortTemp, biome.default * 0.5 + comfortTemp * 0.5);
+        const diff = indoorTarget - target;
+        target += diff * Math.min(0.6, Math.abs(diff) / 60 + 0.2);
+        uv = Math.max(0, uv - 0.1);
+    }
+
+    // ── Air conditioner (26.6) ────────────────────────────────────────────────
+    let acMode = null;
+    let acRate = 1;
+    let acHolding = false;
+    let acSnap = false;
+    if (!inLava && !nearLava && !onFire && !onMagma && !inWater) {
+        const ac = getACInfluence(player, indoors, current, target, outdoorTemp, biomeKey);
+        if (ac?.snapC !== undefined) {
+            current = ac.snapC;
+            acSnap = true;
+        }
+        if (ac) {
+            acMode = ac.mode;
+            acRate = ac.rate;
+            if (ac.mode === "cool" && target > ac.setC) {
+                target += (ac.setC - target) * ac.strength;
+                acHolding = true;
+            } else if (ac.mode === "heat" && target < ac.setC) {
+                target += (ac.setC - target) * ac.strength;
+                acHolding = true;
             }
-        } catch { }
-
-        if (!playerHydration.has(source.id)) return;
-
-        let hydrates = false;
-        if (item.typeId === "minecraft:milk_bucket") {
-            hydrates = true;
-        } else if (item.typeId === "minecraft:potion") {
-            hydrates = true;
-            if (WATER_ONLY && effectId !== "" && effectId !== "water") hydrates = false;
         }
-        if (!hydrates) return;
-
-        const charges = playerHydration.get(source.id) ?? 0;
-        if (charges < 3) playerHydration.set(source.id, charges + 1);
-
-        const currentThirst = playerThirst.get(source.id) ?? THIRST_MAX;
-        playerThirst.set(source.id, Math.min(THIRST_MAX, currentThirst + 2));
-    });
-
-    world.afterEvents.playerBreakBlock.subscribe((event) => {
-        addThirstExhaustion(event.player, EXHAUSTION_MINE_BLOCK);
-    });
-
-    world.afterEvents.entityHurt.subscribe((event) => {
-        const entity = event.hurtEntity;
-        if (entity.typeId !== "minecraft:player") return;
-        const damage = event.damage ?? 0;
-        addThirstExhaustion(entity, damage * EXHAUSTION_PER_DAMAGE);
-    });
-
-    // ── Chat commands (STRICT) — only ";temp <unit>" and ";time <format>" are
-    // recognised. Everything else is left alone as normal chat. Tag changes are
-    // deferred to system.run() because chatSend fires in restricted-execution mode.
-    //   ;temp celsius | fahrenheit
-    //   ;time 12h | 24h | military
-    try {
-        world.beforeEvents.chatSend.subscribe((event) => {
-            // STRICT: lowercase, trim, and collapse repeated spaces so ";temp   celsius" still works
-            const msg = event.message.trim().toLowerCase().replace(/\s+/g, " ");
-            const sender = event.sender;
-
-            // STRICT: must start with ";temp" or ";time" followed by a space or end of message.
-            // ";temperature", ";timer", ";c", ";f", ";switch" all fall through as normal chat.
-            const isTemp = /^;temp( |$)/.test(msg);
-            const isTime = /^;time( |$)/.test(msg);
-            if (!isTemp && !isTime) return;
-
-            event.cancel = true; // hide the command from public chat
-
-            system.run(() => {
-                try {
-                    // ── ;temp ─────────────────────────────────────────────────────────
-                    if (isTemp) {
-                        if (msg === ";temp celsius") {
-                            if (sender.hasTag("tempunit_c") && !sender.hasTag(PALMER_TAG)) {
-                                sender.sendMessage("§bYou're already set to Celsius (°C).");
-                                return;
-                            }
-                            sender.removeTag("tempunit_f");
-                            sender.removeTag(PALMER_TAG);
-                            sender.addTag("tempunit_c");
-                            playerUseFahrenheit.set(sender.id, false);    // apply instantly, no 1s tick wait
-                            sender.sendMessage("§bTemperature unit set to Celsius (°C)");
-                        } else if (msg === ";temp fahrenheit") {
-                            if (sender.hasTag("tempunit_f") && !sender.hasTag(PALMER_TAG)) {
-                                sender.sendMessage("§6You're already set to Fahrenheit (°F).");
-                                return;
-                            }
-
-                            sender.removeTag("tempunit_c");
-                            sender.removeTag(PALMER_TAG);
-                            sender.addTag("tempunit_f");
-                            playerUseFahrenheit.set(sender.id, true);     // apply instantly
-                            sender.sendMessage("§6Temperature unit set to Fahrenheit (°F)");
-                        } else {
-                            sender.sendMessage("§cUsage: ;temp celsius | fahrenheit");
-                        }
-                        return;
-                    }
-
-                    // ── ;time ─────────────────────────────────────────────────────────
-                    if (msg === ";time 12h") {
-                        if (sender.hasTag("time12")) {
-                            sender.sendMessage("§bYou're already set to 12-hour.");
-                            return;
-                        }
-                        sender.removeTag("time24"); sender.removeTag("timemil");
-                        sender.addTag("time12");
-                        playerTimeFormat.set(sender.id, "12");          // apply instantly
-                        sender.sendMessage("§bClock set to 12-hour");
-                    } else if (msg === ";time 24h") {
-                        if (sender.hasTag("time24")) {
-                            sender.sendMessage("§bYou're already set to 24-hour.");
-                            return;
-                        }
-                        sender.removeTag("time12"); sender.removeTag("timemil");
-                        sender.addTag("time24");
-                        playerTimeFormat.set(sender.id, "24");
-                        sender.sendMessage("§bClock set to 24-hour (0:00)");
-                    } else if (msg === ";time military") {
-                        if (sender.hasTag("timemil")) {
-                            sender.sendMessage("§bYou're already set to military time.");
-                            return;
-                        }
-                        sender.removeTag("time12"); sender.removeTag("time24");
-                        sender.addTag("timemil");
-                        playerTimeFormat.set(sender.id, "military");
-                        sender.sendMessage("§bClock set to military (00:00)");
-                    } else {
-                        sender.sendMessage("§cUsage: ;time 12h | 24h | military");
-                    }
-                } catch (err) {
-                    // sender may be invalid if they left before this ran — ignore
-                }
-            });
-        });
-    } catch (e) {
-        world.sendMessage("§e[Warn] chatSend unavailable — ;temp / ;time need Beta APIs enabled: " + e);
     }
 
-    // ── Main tick ─────────────────────────────────────────────────────────────────
+    // ── Water overrides air temperature ───────────────────────────────────────
+    // Ice count is scanned once here and reused for the lerp rate further down.
+    let waterIceCount = 0;
+    if (inWater) {
+        waterIceCount = getNearbyIceCount(player);
+        target = getWaterTemp(player, waterIceCount);
+        // Warm oceans shouldn't default to cold lake water when no sand/coral is nearby
+        if (target === 10 && biomeKey === "warmocean") target = 26;
+    }
 
-    let tickCounter = 0;
-    let lastWorldTime = null;
+    // ── Campfire warmth ───────────────────────────────────────────────────────
+    const campfire = !inWater ? getCampfireProximity(player) : null;
+    if (campfire === "on") target += 35;
+    else if (campfire === "close") target += 18;
+    else if (campfire === "near") target += 8;
+    if (!inLava && !nearLava && !onMagma) {
+        const heatCap = acMode === "heat" ? Math.max(biome.max + 5, 32) : biome.max + 5;
+        target = Math.min(heatCap, target);
+    }
 
-    system.runInterval(() => {
-        tickCounter++;
-        const doHeavyCalc = (tickCounter % 20 === 0);
+    // ── Global safety clamp ───────────────────────────────────────────────────
+    target = Math.max(-273, Math.min(200, target));
 
-        // Did the clock jump? (sleeping or /time set)
-        let timeSkipped = false;
-        if (doHeavyCalc) {
-            const now = world.getAbsoluteTime();
-            timeSkipped = lastWorldTime !== null && Math.abs(now - lastWorldTime) > 1000;
-            lastWorldTime = now;
+    // ── Fire spike — applied AFTER clamp so it always wins ────────────────────
+    if (spike && spike.ticks <= 0) {
+        playerFireSpike.set(player.id, null);
+    } else if (spike && spike.ticks > 0) {
+        playerFireSpike.set(player.id, { cap: spike.cap, ticks: spike.ticks - 1 });
+    }
+
+    // ── Snow / ice contact — applied LAST so they always win ──────────────────
+    const { inPowderSnow, buriedInSnow, onSnowLayer, onIce, onPackedIce, onBlueIce } = getSnowContact(player, isSpecialDim);
+
+    // ── Solid snow/ice terrain — genuinely surrounding blocks, not brief
+    // contact, so (unlike thin snow layer or a passing snowball) this IS
+    // environmental, same as campfire blocks pushing ambient heat. Personal
+    // contactCold/Body Temp effects in main.js still apply on top of this.
+    if (onBlueIce) target = Math.min(target, -18);
+    else if (onPackedIce) target = Math.min(target, -12);
+    else if (onIce) target = Math.min(target, -6);
+    else if (buriedInSnow) target = Math.min(target, -10);
+
+    let lerpRate = 0.025;
+
+    if (inLava) {
+        lerpRate = 0.85;
+    } else if (onMagma) {
+        lerpRate = 0.15;
+    } else if (onBlueIce || onPackedIce || onIce || inPowderSnow || buriedInSnow || onSnowLayer) {
+        // Snow/ice contact REMOVED from Actual Temp — touching/being buried
+        // in snow is personal contact, not ambient. It reaches Feels Like via
+        // contactCold and Body Temp via a direct knock, both in main.js.
+        // Lerp rate still reflects how quickly ambient responds while in contact.
+        if (onBlueIce) lerpRate = 0.25;
+        else if (onPackedIce) lerpRate = 0.22;
+        else if (onIce) lerpRate = 0.20;
+        else if (inPowderSnow) lerpRate = 0.35;
+        else if (buriedInSnow) lerpRate = 0.25;
+        else if (onSnowLayer) lerpRate = 0.20;
+    } else {
+        const lastBiomeData = BIOME_DATA[lastBiomeKey] ?? BIOME_DATA.plains;
+        const biomeDelta = Math.abs(biome.default - lastBiomeData.default);
+        if (biomeDelta >= 20) lerpRate = 0.08;
+        if (onFire) lerpRate = 0.20;
+        else if (campfire === "on") lerpRate = 0.15;
+        if (inWater && waterIceCount >= 4) lerpRate = 0.15;
+
+        // Airborne — faster since no ground insulation
+        const isAirborne = !inWater && !inLava && !nearLava &&
+            !onFire && !onMagma && !indoors;
+        if (isAirborne) {
+            const dist = getDistanceToGround(player);
+            if (dist >= 10) lerpRate = 0.10;
+            else if (dist >= 4) lerpRate = 0.06;
         }
 
-        for (const player of world.getAllPlayers()) {
-            try {
-                if (!playerRestoreDone.has(player.id)) {
-                    playerRestoreDone.add(player.id);
-                    ensurePlayerState(player);
-                    if (loadPersistedState(player) === true) {
-                        playerDisplayTemp.set(player.id, playerTemp.get(player.id));
-                    } else {
-                        // New player, and this loop ran before playerSpawn — start at the biome's default
-                        const startBiome = BIOME_DATA[getBiomeKey(player)] ?? BIOME_DATA.plains;
-                        playerTemp.set(player.id, startBiome.default);
-                        playerDisplayTemp.set(player.id, startBiome.default);
+        // Outdoors but outside the biome's range (left an AC room, new biome) — catch up faster
+        if (!indoors && !inWater && !isSpecialDim && (current < biome.min || current > biome.max)) {
+            lerpRate = Math.max(lerpRate, 0.10);
+        }
+
+        if (acHolding && ((acMode === "cool" && current < target) || (acMode === "heat" && current > target))) {
+            lerpRate = Math.min(lerpRate, 0.008);
+        } else if (acHolding) {
+            lerpRate *= acRate;
+        }
+
+        // Spike overrides airborne
+        if (spike && spike.ticks > 0) lerpRate = 0.25;
+    }
+
+    // ── Respawn grace — suppresses lerp so temp stays near spawn temp ─────────
+    const grace = playerRespawnGrace.get(player.id) ?? 0;
+    if (grace > 0) {
+        playerRespawnGrace.set(player.id, grace - 1);
+        lerpRate = 0.002;
+
+        if (grace === 1) {
+            const preDeath = playerPreDeathTemp.get(player.id);
+            playerPreDeathTemp.set(player.id, null);
+
+            if (preDeath !== null && preDeath !== undefined && preDeath.temp !== null) {
+
+                const BIOME_FAMILIES = {
+                    hot: ["desert", "badlands", "savanna", "jungle", "nether"],
+                    warm: ["beach", "warmocean", "swamp", "cherry", "birch", "forest", "darkforest", "mushroom", "lush", "sulfur"],
+                    neutral: ["plains", "ocean", "dripstone", "deepdark", "dappled"],
+                    cold: ["taiga", "hills", "pale", "icecaves"],
+                    frozen: ["snowy", "frozen", "end"],
+                };
+
+                const getFamily = (key) => {
+                    for (const [family, biomes] of Object.entries(BIOME_FAMILIES)) {
+                        if (biomes.includes(key)) return family;
                     }
-                }
-                ensurePlayerState(player);
+                    return "neutral";
+                };
 
-                if (player.isSprinting) {
-                    addThirstExhaustion(player, EXHAUSTION_SPRINT);
-                }
+                const deathFamily = getFamily(preDeath.biome);
+                const respawnFamily = getFamily(biomeKey);
+                const sameFamily = deathFamily === respawnFamily;
 
-                const currentActivityHeat = playerActivityHeat.get(player.id) ?? 0;
-                const newActivityHeat = player.isSprinting
-                    ? Math.min(1, currentActivityHeat + 0.01)
-                    : Math.max(0, currentActivityHeat - 0.02);
-                playerActivityHeat.set(player.id, newActivityHeat);
-
-                if (!playerDisplayTemp.has(player.id)) {
-                    playerDisplayTemp.set(player.id, playerTemp.get(player.id) ?? SPAWN_TEMP);
-                }
-
-                const time = world.getTimeOfDay();
-                const simTemp = playerTemp.get(player.id);
-                const useFahrenheit = playerUseFahrenheit.get(player.id);
-                const timeFormat = playerTimeFormat.get(player.id) ?? "12";
-                const timeString = timeFormat === "military"
-                    ? getTimeStringMilitary(time)
-                    : timeFormat === "24"
-                    ? getTimeString24(time)
-                    : getTimeString(time);
-
-                // ── Smooth HUD display — lerps every tick toward simulation temp ──
-                // Fast enough to feel responsive, slow enough to avoid skipping
-                const prevDisplay = playerDisplayTemp.get(player.id);
-                const smoothDisplay = prevDisplay + (simTemp - prevDisplay) * 0.12;
-                playerDisplayTemp.set(player.id, smoothDisplay);
-
-                const palmer = usesPalmer(player);
-                const toUnit = c => palmer ? c * 2 : useFahrenheit ? toFahrenheit(c) : c;
-
-                const outdoorValue = playerOutdoorTemp.get(player.id) ?? smoothDisplay;
-                const displayValue = Math.round(toUnit(outdoorValue));
-                const unit = palmer ? "°P" : useFahrenheit ? "°F" : "°C";
-
-                const thirstDisplay = playerThirst.get(player.id) ?? THIRST_MAX;
-
-                const humidityValue = playerHumidity.get(player.id) ?? 50;
-                const contactHeatValue = playerContactHeat.get(player.id) ?? 0;
-                const contactColdValue = playerContactCold.get(player.id) ?? 0;
-                const feelsLikeValue = calculateFeelsLike(smoothDisplay, humidityValue, 0, contactHeatValue + contactColdValue);
-                const feelsLikeDisplay = Math.round(toUnit(feelsLikeValue));
-                const weatherValue = playerLastWeather.get(player.id) ?? null;
-
-                const bodyTempValue = playerBodyTemp.get(player.id) ?? 37;
-                const bodyTempDisplay = roundToTenth(toUnit(bodyTempValue));
-
-                player.onScreenDisplay.setActionBar(
-                    `§fTemp: ${getTempColor(outdoorValue)}${displayValue}${unit} §7(Feels ${getTempColor(feelsLikeValue)}${feelsLikeDisplay}${unit}§7)  ` +
-                    `${getTimeColor(time)}${timeString}\n` +
-                    `§fBody: ${getTempColor(bodyTempValue)}${bodyTempDisplay}${unit}  ` +
-                    `§3Humidity: ${Math.round(humidityValue)}%  ${getWeatherString(weatherValue)} ` +
-                    `§9Thirst: ${thirstDisplay}/${THIRST_MAX}`
-                );
-
-                if (!doHeavyCalc && playerOutdoorTemp.has(player.id)) {
-                    continue;
-                }
-
-                // Unit toggle using tags
-
-                const hasF = player.hasTag("tempunit_f");
-                const hasC = player.hasTag("tempunit_c");
-                if (hasF) playerUseFahrenheit.set(player.id, true);
-                else if (hasC) playerUseFahrenheit.set(player.id, false);
-                if (player.hasTag(PALMER_TAG) && !isTechnician(player)) {
-                    player.removeTag(PALMER_TAG);
-                }
-
-                const timeTagMil = player.hasTag("timemil");
-                const timeTag24 = player.hasTag("time24");
-                const timeTag12 = player.hasTag("time12");
-                if (timeTagMil) playerTimeFormat.set(player.id, "military");
-                else if (timeTag24) playerTimeFormat.set(player.id, "24");
-                else if (timeTag12) playerTimeFormat.set(player.id, "12");
-
-                // ── Temperature calculation — once per second ─────────────────────
-                const uv = playerUV.get(player.id);
-                const lastBiome = playerLastBiome.get(player.id);
-
-                const result = calculateTemperature(player, simTemp, uv, lastBiome, time, readWeather(player));
-
-                const skipTo = timeSkipped ? result.feelsTarget : undefined;
-                playerTemp.set(player.id, skipTo ?? result.newTemp);
-                if (timeSkipped) {
-                    playerOutdoorTemp.delete(player.id);
-                }
-                if (result.outdoorTemp !== undefined) {
-                    const lastOutdoor = playerOutdoorTemp.get(player.id) ?? result.outdoorTemp;
-                    playerOutdoorTemp.set(player.id, lastOutdoor + (result.outdoorTemp - lastOutdoor) * 0.1);
-                }
-                playerUV.set(player.id, result.newUV);
-                if (lastBiome !== result.biomeKey) {
-                    playerLastBiome.set(player.id, result.biomeKey);
-                }
-
-                // ── Body Temp — lags behind a scaled target derived from Actual Temp,
-                // not raw ambient directly (32–43°C physiological scale). Armor acts
-                // as insulation here — heavier cold/heat bonus slows the lerp rate,
-                // meaning body temp swings more gently instead of just raising the
-                // symptom threshold (that part is handled separately in effectsHandler).
-                const currentBodyTemp = playerBodyTemp.get(player.id) ?? 37;
-                const thirstNow = playerThirst.get(player.id) ?? THIRST_MAX;
-                const dehydrationSeverity = thirstNow >= 10 ? 0 : (10 - thirstNow) / 10;
-                const dehydrationAmplifier = 1 + dehydrationSeverity * 2;
-                const baseBodyTempTarget = getBodyTempTarget(result.newTemp) + newActivityHeat;
-                // ── Dehydration amplifies how far Body Temp is pulled toward heat —
-                // thirstier players overheat faster. Only applied on the heat side
-                // (above the 37°C baseline); cold-side targets are unaffected.
-                const bodyTempTarget = baseBodyTempTarget > 37
-                    ? 37 + (baseBodyTempTarget - 37) * dehydrationAmplifier
-                    : baseBodyTempTarget;
-                const { coldBonus, heatBonus } = getArmorTempModifier(player);
-                const insulation = coldBonus + heatBonus;
-                const insulationFactor = Math.max(0.3, 1 - insulation / 100);
-                const effectiveLerpRate = BODY_TEMP_LERP_RATE * insulationFactor;
-                const skinInsulationFactor = Math.max(0.5, 1 - insulation / 150);
-                let newBodyTemp = calculateBodyTemp(currentBodyTemp, bodyTempTarget, effectiveLerpRate);
-
-                // ── Personal burning — separate from nearby fire blocks. If the
-                // player themselves is ablaze, push Body Temp directly toward a
-                // feverish target regardless of what Actual Temp/ambient is doing.
-                if (isPlayerBurning(player) && newBodyTemp < 39.0) {
-                    newBodyTemp = Math.min(39.0, newBodyTemp + 0.5);
-                }
-
-
-                // ── Fire Resistance — actively cools Body Temp back toward a safe
-                // baseline, not just blocking symptoms (that part still happens
-                // separately in effectsHandler.js). Skin (Feels Like) protection
-                // from fire/lava contact is handled below via hasFireResistance.
-
-                const hasFireResistance = player.getEffect("fire_resistance") !== undefined;
-                if (hasFireResistance && newBodyTemp > 37.5) {
-                    newBodyTemp = Math.max(37.5, newBodyTemp - 0.6);
-                }
-
-                // ── Fire Protection / Frost Walker — suppress Body Temp itself
-                // (internal regulation from gear), but deliberately do NOT touch
-                // Feels Like/contactHeat/contactCold — skin sensation stays
-                // unaffected by these enchantments, unlike Fire Resistance above.
-                const fireProtCap = getFireProtectionCap(player);
-                if (fireProtCap > 0 && newBodyTemp > 38.0) {
-                    newBodyTemp = Math.max(38.0, newBodyTemp - 0.3);
-                }
-                const frostWalkCap = getFrostWalkerCap(player);
-                if (frostWalkCap !== null && newBodyTemp < 36.0) {
-                    newBodyTemp = Math.min(36.0, newBodyTemp + 0.3);
-                }
-
-                playerBodyTemp.set(player.id, newBodyTemp);
-
-                // ── Contact heat — direct skin contact (fire/lava), separate from
-                // ambient. Takes the worst single source rather than stacking them.
-                // Fire Resistance suppresses fire/lava-sourced heat specifically —
-                // your skin isn't actually burning, so it shouldn't feel like it.
-                let contactHeat = 0;
-                if (!hasFireResistance) {
-                    if (result.inLava) contactHeat = 40;
-                    else if (result.onFire) contactHeat = 15;
-                    else if (result.nearLava) contactHeat = 12;
-                }
-                if (isPlayerBurning(player) && !hasFireResistance) {
-                    contactHeat = Math.max(contactHeat, 18);
-                }
-
-                // ── Campfire warmth — standing near a lit campfire should be felt
-                // personally (Feels Like) and, when close enough, actually warm the
-                // body a little, not just tint the ambient air.
-                if (result.campfire === "on") contactHeat = Math.max(contactHeat, 10);
-                else if (result.campfire === "close") contactHeat = Math.max(contactHeat, 6);
-                else if (result.campfire === "near") contactHeat = Math.max(contactHeat, 3);
-
-                if ((result.campfire === "on" || result.campfire === "close") && newBodyTemp < 38.0) {
-                    newBodyTemp = Math.min(38.0, newBodyTemp + 0.2);
-                    playerBodyTemp.set(player.id, newBodyTemp);
-                }
-
-                // ── Combat fire hits (Fire Aspect, Flame arrow, Fireball) — the spike
-                // set in fireEnchantsEffect.js already bumps Body Temp directly; while
-                // that spike is still active (ticking down), Feels Like should reflect
-                // it too, not just the environmental checks above.
-                const activeFireSpike = playerFireSpike.get(player.id);
-                if (activeFireSpike && activeFireSpike.ticks > 0) {
-                    contactHeat = Math.max(contactHeat, 20);
-                }
-
-                playerContactHeat.set(player.id, contactHeat * skinInsulationFactor);
-
-                // ── Contact cold — snow/ice contact, symmetric to contactHeat above.
-                // Takes the worst single source rather than stacking.
-                let contactCold = 0;
-                if (result.onBlueIce) contactCold = -14;
-                else if (result.onPackedIce) contactCold = -11;
-                else if (result.buriedInSnow) contactCold = -16;
-                else if (result.inPowderSnow) contactCold = -13;
-                else if (result.onIce) contactCold = -8;
-                else if (result.onSnowLayer) contactCold = -5;
-
-                // ── Snowball spike — decays over a few ticks after a hit ───────────
-                const snowSpike = playerSnowSpike.get(player.id);
-                if (snowSpike && snowSpike.ticks > 0) {
-                    contactCold = Math.min(contactCold, -12);
-                    playerSnowSpike.set(player.id, { ticks: snowSpike.ticks - 1 });
-                } else if (snowSpike) {
-                    playerSnowSpike.set(player.id, null);
-                }
-
-                // ── Burial escalation — the longer you're buried/in powder snow, the
-                // colder Feels Like gets (no cap here) and Body Temp keeps dropping
-                // slowly toward the physiological floor, instead of stopping early.
-                const isBuried = result.buriedInSnow || result.inPowderSnow;
-                let burialTicks = playerBurialTime.get(player.id) ?? 0;
-                if (isBuried) {
-                    burialTicks += 1;
-                    playerBurialTime.set(player.id, burialTicks);
-
-                    const burialCold = Math.min(-16 - burialTicks * 2, -60);
-                    contactCold = Math.min(contactCold, burialCold);
-
-                    newBodyTemp = Math.max(32, newBodyTemp - 0.4);
-                    playerBodyTemp.set(player.id, newBodyTemp);
-                } else if (burialTicks > 0) {
-                    playerBurialTime.set(player.id, 0);
-                }
-
-                if (result.acMode === "fan") {
-                    contactCold -= 2;
-                }
-                playerContactCold.set(player.id, contactCold * skinInsulationFactor);
-
-                // ── Humidity — lags toward a biome/weather/indoor target ──────────
-                let humidityTarget = getHumidityTarget(result.biomeKey, result.inWater, result.weather, result.indoors);
-                const naturalHumidity = humidityTarget;
-                if (result.acMode === "dry") {
-                    humidityTarget = Math.min(humidityTarget, 30);
-                }
-                let currentHumidity = playerHumidity.get(player.id) ?? humidityTarget;
-                if (!result.inWater) {
-                    currentHumidity = getRoomHumidity(player, currentHumidity, naturalHumidity, result.acSnap);
-                }
-                const newHumidity = calculateHumidity(currentHumidity, humidityTarget, HUMIDITY_LERP_RATE);
-                playerHumidity.set(player.id, newHumidity);
-                playerLastWeather.set(player.id, result.weather);
-
-                const dryness = Math.max(0, (30 - newHumidity) / 30);
-                if (dryness > 0) {
-                    addThirstExhaustion(player, dryness * EXHAUSTION_DRY_AIR);
-                }
-
-                // (removed: unused heavy-calc copy of feelsLike and displayC —
-                // the action bar recomputes Feels Like itself every tick)
-                const bodyC = roundToTenth(newBodyTemp);
-
-                // ── Effects & damage ──────────────────────────────────────────────
-                applyFrostbite(player, bodyC);
-                applyHeatstroke(player, bodyC);
-                applyDehydration(player, thirstNow);
-
-                // ── Autosave — beforeEvents.playerLeave can't call setDynamicProperty
-                // (read-only mode), so persistence has to happen here instead, once
-                // per heavy-calc tick (~1/sec) rather than relying on a leave hook.
-                savePersistedState(player);
-
-            } catch (e) {
-                // Throttled — at most one error report every 5 seconds, so a broken
-                // tick can't flood the action bar or the log every single tick.
-                if (tickCounter % 100 === 0) {
-                    console.warn(`[TempGUI] tick error: ${e.message || e}`);
-                    try {
-                        player.onScreenDisplay.setActionBar(`§cError: ${e.message || e}`);
-                    } catch { }
+                if (sameFamily) {
+                    return {
+                        newTemp: preDeath.temp,
+                        newUV: uv,
+                        biomeKey, biome,
+                        inLava, nearLava, onFire, onMagma, inWater, campfire,
+                        inPowderSnow, buriedInSnow, onSnowLayer,
+                        onIce, onPackedIce, onBlueIce,
+                        weather, indoors,
+                    };
+                } else {
+                    const diff = preDeath.temp - current;
+                    const nudge = Math.sign(diff) * Math.min(5, Math.abs(diff));
+                    return {
+                        newTemp: current + nudge,
+                        newUV: uv,
+                        biomeKey, biome,
+                        inLava, nearLava, onFire, onMagma, inWater, campfire,
+                        inPowderSnow, buriedInSnow, onSnowLayer,
+                        onIce, onPackedIce, onBlueIce,
+                        weather, indoors,
+                    };
                 }
             }
         }
-    }, 1);
+    }
 
-    // ── Debug stick ───────────────────────────────────────────────────────────────
-    // Right-click any block with a stick to print full debug info to chat.
-    // Only works for players tagged with:  /tag @s add tempgui_debug
+    const rawTemp = current + (target - current) * lerpRate;
+    const newTemp = Math.max(-273, isSpecialDim ? rawTemp : Math.max(-89, rawTemp));
+    // newTemp = Actual Temp (env/ambient). Body Temp will lerp toward this
+    // (or toward Feels Like, once that's decided) in a separate step.
 
-    world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
-        if (event.itemStack?.typeId !== "minecraft:stick") return;
-        const player = event.player;
-        if (!player || !player.hasTag("tempgui_debug")) return;
-        if (!playerTemp.has(player.id)) return;
+    return {
+        newTemp,
+        newUV: uv,
+        biomeKey,
+        biome,
+        inLava, nearLava, onFire, onMagma, inWater, campfire,
+        inPowderSnow, buriedInSnow, onSnowLayer,
+        onIce, onPackedIce, onBlueIce,
+        weather, indoors,
+        acMode,
+        acSnap,
+        outdoorTemp,
+        feelsTarget: target,
+    };
+}
 
-        const px = Math.floor(player.location.x);
-        const py = Math.floor(player.location.y);
-        const pz = Math.floor(player.location.z);
-        const blockAt = player.dimension.getBlock({ x: px, y: py, z: pz });
-        const blockBelow = player.dimension.getBlock({ x: px, y: py - 1, z: pz });
+// ── Body Temp target ─────────────────────────────────────────────────────────
+// Converts raw Actual Temp (wide ambient scale, e.g. -89 to 200°C) into a
+// physiologically meaningful target on the 32–43°C body temp scale. Deviation
+// from a comfortable ambient baseline (20°C) is scaled down: 0.04 per degree on the
+// hot side (every 10°C ≈ 0.4°C of body temp) and 0.07 per degree on the cold side,
+// so severe cold (about -24°C and below) can actually reach frostbite territory.
 
-        const { foundIds, groundY } = getNearestGroundBlocks(player, 5, 50);
-        const foundList = [...foundIds].slice(0, 8).join(", ");
+export function getBodyTempTarget(actualTemp, comfortTemp = 20) {
+    const deviation = actualTemp - comfortTemp;
+    const DEAD_ZONE = 15;
+    if (Math.abs(deviation) <= DEAD_ZONE) return 37;
+    const excess = deviation > 0 ? deviation - DEAD_ZONE : deviation + DEAD_ZONE;
+    const slope = deviation < 0 ? 0.07 : 0.04; // colder side shifts Body Temp faster than the hot side
+    const bodyShift = excess * slope;
+    return Math.max(32, Math.min(43, 37 + bodyShift));
+}
 
-        let rawBiome = "unavailable";
-        try { rawBiome = player.dimension.getBiome(player.location).id ?? "unknown"; } catch { }
+// ── Body Temperature lerp ────────────────────────────────────────────────────
+// Call once per heavy-calc tick, after calculateTemperature(), passing its
+// newTemp as `actualTemp`. Body Temp lags behind rather than snapping —
+// this is what frostbite/heatstroke will check once step 8 switches over.
 
-        player.sendMessage(
-            `§b[DEBUG] Biome: ${getBiomeKey(player, playerLastBiome.get(player.id))} | ` +
-            `Temp: ${Math.round(playerTemp.get(player.id))}°C | Y: ${py}`
-        );
-        player.sendMessage(`§e[DEBUG] rawBiome: ${rawBiome}`);
-        player.sendMessage(
-            `§7[DEBUG] blockAt: ${blockAt?.typeId} | blockBelow: ${blockBelow?.typeId}`
-        );
-        player.sendMessage(
-            `§a[DEBUG] groundY: ${groundY} | found: ${foundList}`
-        );
-        const preDeathData = playerPreDeathTemp.get(player.id);
-        player.sendMessage(
-            `§d[DEBUG] Grace: ${playerRespawnGrace.get(player.id) ?? 0} | ` +
-            `PreDeath: ${preDeathData ? `${Math.round(preDeathData.temp)}°C (${preDeathData.biome})` : "none"}`
-        );
-        let rawWeather = "error"; // 1 = clear, 2 = rain, 3 = thunder, 0/undefined = check not running
-        try { rawWeather = player.getProperty("tempgui:weather"); } catch (e) { rawWeather = `ERROR: ${e}`; }
-        player.sendMessage(
-            `§e[DEBUG] rawWeather: ${rawWeather} | stored: ${playerLastWeather.get(player.id) ?? "null"}`
-        );
-        player.sendMessage(
-            `§b[DEBUG] BodyTemp: ${playerBodyTemp.get(player.id)?.toFixed(1) ?? "?"}°C | ` +
-            `coldTime: ${playerColdTime.get(player.id) ?? 0}/1000 | heatTime: ${playerHeatTime.get(player.id) ?? 0}/2000`
-        );
-        player.sendMessage(
-            `§d[DEBUG] Humidity: ${playerHumidity.get(player.id)?.toFixed(1) ?? "?"}% | ` +
-            `Weather(stored): ${playerLastWeather.get(player.id) ?? "null"}`
-        );
-    });
-});
+export function calculateBodyTemp(currentBodyTemp, bodyTempTarget, lerpRate) {
+    const lerped = currentBodyTemp + (bodyTempTarget - currentBodyTemp) * lerpRate;
+    return Math.max(32, Math.min(43, lerped)); // physiological range only
+}
+
+// ── Humidity target ──────────────────────────────────────────────────────────
+// Computes the humidity a player's environment is currently "pulling toward."
+// Called once per heavy-calc tick using result.weather/result.indoors from
+// calculateTemperature(); the result feeds calculateHumidity() below, which
+// lerps the stored value toward this target instead of snapping.
+
+export function getHumidityTarget(biomeKey, inWater, weather, indoors) {
+    if (inWater) return 100;
+
+    const HUMID_BIOMES = ["jungle", "swamp", "mushroom", "lush", "warmocean", "ocean", "sulfur"];
+    const DRY_BIOMES = ["desert", "badlands", "savanna", "nether"];
+
+    const isDry = DRY_BIOMES.includes(biomeKey);
+
+    let target = 50; // neutral baseline
+    if (HUMID_BIOMES.includes(biomeKey)) target = 80;
+    else if (isDry) target = 20;
+
+    if (isDry) {
+        if (weather === "rain") target = Math.max(target, 35);
+        else if (weather === "thunder") target = Math.max(target, 40);
+    } else {
+        if (weather === "rain") target = Math.max(target, 85);
+        else if (weather === "thunder") target = Math.max(target, 90);
+    }
+
+    if (indoors) target = 50 + (target - 50) * 0.4; // indoors moderates toward neutral
+
+    return Math.max(0, Math.min(100, target));
+}
+
+// ── Humidity lerp ─────────────────────────────────────────────────────────────
+// Same lag pattern as calculateBodyTemp() — drifts toward target, doesn't snap.
+export function calculateHumidity(currentHumidity, target, lerpRate) {
+    return currentHumidity + (target - currentHumidity) * lerpRate;
+}
+
+// ── Feels Like ────────────────────────────────────────────────────────────────
+// Derived display-time value — NOT persistent state, no Map, recomputed
+// fresh whenever needed. Takes Actual Temp plus humidity/wetness modifiers.
+// humidity: 0–100 (%). wetness: 0–1 (0 = dry, 1 = fully soaked).
+// Humidity is the player's real lerped humidity from main.js; wetness is still
+// always passed as 0 (not implemented yet).
+
+export function calculateFeelsLike(actualTemp, humidity, wetness = 0, contactHeat = 0) {
+    let feelsLike = actualTemp;
+    const humidityOffset = (humidity - 50) / 50;
+    if (actualTemp >= 25) {
+        feelsLike += humidityOffset * 4;
+    } else if (actualTemp <= 5) {
+        feelsLike -= Math.max(0, -humidityOffset) * 2;
+    }
+
+    feelsLike -= wetness * 6;
+    feelsLike += contactHeat;
+
+    return Math.max(-273, Math.min(200, feelsLike));
+}
