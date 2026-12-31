@@ -1067,10 +1067,12 @@ const ACComponent = {
         const ac = acs[key];
         if (!ac?.on) {
             danger.delete(key);
+            resetRoom(key);
             return;
         }
         try {
             if (checkDanger(e.block, key, ac) || !canRun(key, ac)) {
+                resetRoom(key);
                 return;
             }
             wearFilter(key, ac, 1);
@@ -1323,6 +1325,66 @@ function airReaches(player, key, ac) {
 }
 
 // ── Used by tempCalculator.js ─────────────────────────────────────────────────
+const roomTemps = new Map();
+const lastRoom = new Map();
+
+function resetRoom(key) {
+    roomTemps.set(key, { 
+        c: null, tick: system.currentTick });
+}
+
+// How warm the room is right now, even if nobody was in it
+function getRoomTemp(key, ac, naturalC) {
+    const setC = fromPalmer(ac.palmer);
+    const mode = runningMode(key, ac);
+    let goal = naturalC;
+    if ((mode === "cool" && naturalC > setC) || (mode === "heat" && naturalC < setC)) {
+        goal = setC;
+    }
+
+    const room = roomTemps.get(key);
+    if (!room) {
+        return goal;
+    }
+
+    const start = room.c ?? naturalC;
+    const seconds = (system.currentTick - room.tick) / 20;
+    const left = Math.pow(1 - 0.025 * getRate(key, ac), seconds);
+    return goal + (start - goal) * left;
+}
+
+// Returns the room's temperature if the player just walked in
+function enterRoom(player, key, ac, roomC, naturalC) {
+    const last = lastRoom.get(player.id);
+    const room = roomTemps.get(key);
+    const justStarted = room?.c === null && system.currentTick - room.tick <= 60;
+    let snapC;
+    if (last !== undefined && last !== key && !justStarted) {
+        snapC = getRoomTemp(key, ac, naturalC);
+    }
+    lastRoom.set(player.id, key);
+    roomTemps.set(key, { c: snapC ?? roomC, tick: system.currentTick });
+    return snapC;
+}
+
+// Returns the new temperature if the player just walked out
+function leaveRoom(player, indoors, naturalC) {
+    const last = lastRoom.get(player.id);
+    lastRoom.set(player.id, null);
+    const ac = acs[last];
+    if (!ac?.on || !canRun(last, ac)) {
+        return null;
+    }
+
+    const [, x, y, z] = last.split("|");
+    const p = player.location;
+    const dist = Math.hypot(p.x - x , p.y - y, p.z - z);
+    if (indoors && dist > AC_RADIUS) {
+        return null;
+    }
+    return { mode: null, rate: 1, snapC: naturalC };
+}
+
 // Returns { setC, strength, rate, mode } for the nearest running AC in range, or null.
 export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biomeKey) {
     // Remember the outside temperature here for the ACs nearby
@@ -1336,7 +1398,7 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
     });
 
     if (AC_INDOORS_ONLY && !indoors) {
-        return null;
+        return leaveRoom(player, indoors, naturalC);
     }
 
     const dimension = player.dimension;
@@ -1381,16 +1443,20 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
         bestKey = key;
         bestDist = dist;
     }
-    if (bestKey) {
-        const [, x, y, z] = bestKey.split("|");
-        measureRoom(dimension, bestKey, { x: +x, y: +y, z: +z });
-        pickAuto(bestKey, best, naturalC);
-        updatePower(bestKey, best, roomC);
+
+    if (!best) {
+        return leaveRoom(player, indoors, naturalC);
     }
-    return best ? {
+    const [, x, y, z] = bestKey.split("|");
+    measureRoom(dimension, bestKey, { x: +x, y: +y, z: +z });
+    pickAuto(bestKey, best, naturalC);
+    const snapC = enterRoom(player, bestKey, best, roomC, naturalC);
+    updatePower(bestKey, best, snapC ?? roomC);
+    return {
         setC: fromPalmer(best.palmer),
         strength: AC_STRENGTH,
         rate: getRate(bestKey, best),
-        mode: runningMode(bestKey, best)
-    } : null;
+        mode: runningMode(bestKey, best),
+        snapC
+    };
 }

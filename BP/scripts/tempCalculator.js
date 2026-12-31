@@ -169,6 +169,9 @@ export function calculateTemperature(player, current, uv, lastBiomeKey, time, wo
     let acHolding = false;
     if (!inLava && !nearLava && !onFire && !onMagma && !inWater) {
         const ac = getACInfluence(player, indoors, current, target, outdoorTemp, biomeKey);
+        if (ac?.snapC !== undefined) {
+            current = ac.snapC;
+        }
         if (ac) {
             acMode = ac.mode;
             acRate = ac.rate;
