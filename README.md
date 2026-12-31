@@ -357,6 +357,8 @@ Versions follow **26.x.y**:
 - Fixed Feels Like changing slowly when you walk into or out of a room with an AC. It now changes to the new temperature within a few seconds
 - This works with the AC on or off, and when you leave a big house from far away from the AC
 - Each room with an AC keeps its own temperature while you're gone. It's saved with the world
+- Each room with an AC keeps its own humidity too, so Dry dries the room even while you're gone
+- Fixed a room showing colder than the AC made it when the weather changed while you were away
 - Turning an AC on or off while you're inside still changes the room slowly
 
 ---
