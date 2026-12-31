@@ -1065,14 +1065,13 @@ const ACComponent = {
     onTick(e) {
         const key = keyOf(e.dimension.id, e.block.location);
         const ac = acs[key];
+        updateRoom(key, ac);
         if (!ac?.on) {
             danger.delete(key);
-            resetRoom(key);
             return;
         }
         try {
             if (checkDanger(e.block, key, ac) || !canRun(key, ac)) {
-                resetRoom(key);
                 return;
             }
             wearFilter(key, ac, 1);
@@ -1328,17 +1327,30 @@ function airReaches(player, key, ac) {
 const roomTemps = new Map();
 const lastRoom = new Map();
 
-function resetRoom(key) {
-    roomTemps.set(key, { 
-        c: null, tick: system.currentTick });
+// Runs every second, so the room keeps changing with the AC on or off
+function updateRoom(key, ac) {
+    if (!ac) {
+        return;
+    }
+    const room = roomTemps.get(key);
+    let c = null;
+    let naturalC = null;
+    if (room && room.c !== null) {
+        naturalC = room.naturalC;
+        c = getRoomTemp(key, ac, naturalC);
+    } else if (ac.on && canRun(key, ac)) {
+        return;
+    }
+    roomTemps.set(key, { c, naturalC, tick: system.currentTick });
 }
 
 // How warm the room is right now, even if nobody was in it
 function getRoomTemp(key, ac, naturalC) {
     const setC = fromPalmer(ac.palmer);
     const mode = runningMode(key, ac);
+    const running = ac.on && canRun(key, ac);
     let goal = naturalC;
-    if ((mode === "cool" && naturalC > setC) || (mode === "heat" && naturalC < setC)) {
+    if (running && ((mode === "cool" && naturalC > setC) || (mode === "heat" && naturalC < setC))) {
         goal = setC;
     }
 
@@ -1349,33 +1361,33 @@ function getRoomTemp(key, ac, naturalC) {
 
     const start = room.c ?? naturalC;
     const seconds = (system.currentTick - room.tick) / 20;
-    const left = Math.pow(1 - 0.025 * getRate(key, ac), seconds);
+    const rate = running ? getRate(key, ac) : 1;
+    const left = Math.pow(1 - 0.025 * rate, seconds);
+    if (!running && room.c !== null) {
+        return naturalC + (room.c - room.naturalC) * left;
+    }
     return goal + (start - goal) * left;
 }
 
 // Returns the room's temperature if the player just walked in
 function enterRoom(player, key, ac, roomC, naturalC) {
     const last = lastRoom.get(player.id);
-    const room = roomTemps.get(key);
-    const justStarted = room?.c === null && system.currentTick - room.tick <= 60;
     let snapC;
-    if (last !== undefined && last !== key && !justStarted) {
+    if (last !== undefined && last !== key) {
         snapC = getRoomTemp(key, ac, naturalC);
     }
     lastRoom.set(player.id, key);
-    roomTemps.set(key, { c: snapC ?? roomC, tick: system.currentTick });
+    roomTemps.set(key, { c: snapC ?? roomC, naturalC, tick: system.currentTick });
     return snapC;
 }
 
 // Returns the new temperature if the player just walked out
 function leaveRoom(player, indoors, naturalC) {
     const last = lastRoom.get(player.id);
-    const ac = acs[last];
-    const running = ac?.on && canRun(last, ac);
-    if (last && indoors && !running) {
+    if (last && indoors && !acs[last]) {
         return null;
     }
-    lastRoom.set(player.id, null);
+    lastRoom.set(player.id, last && indoors ? "far" : null);
     if (!last) {
         return null;
     }
@@ -1384,7 +1396,6 @@ function leaveRoom(player, indoors, naturalC) {
     const p = player.location;
     const dist = Math.hypot(p.x - x , p.y - y, p.z - z);
     if (indoors && dist > AC_RADIUS) {
-        lastRoom.set(player.id, "far");
         return null;
     }
     return { mode: null, rate: 1, snapC: naturalC };
@@ -1411,11 +1422,9 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
     let best = null;
     let bestKey = null;
     let bestDist = Infinity;
+    let bestRuns = false;
 
     for (const [key, ac] of Object.entries(acs)) {
-        if (!ac.on) {
-            continue;
-        }
         const [dimId, xs, ys, zs] = key.split("|");
         if (dimId !== dimension.id) {
             continue;
@@ -1423,7 +1432,7 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
         
         const x = +xs, y = +ys, z = +zs;
         const dist = Math.hypot(p.x - (x + 0.5), p.y - y, p.z - (z + 0.5));
-        if (dist > AC_RADIUS || dist >= bestDist)  {
+        if (dist > AC_RADIUS)  {
             continue;
         }
         
@@ -1441,9 +1450,12 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
             saveACs();
             continue;
         }
-        if (!canRun(key, ac) || !airReaches(player, key, { x, y, z })) {
+        const runs = ac.on && canRun(key, ac);
+        const better = runs === bestRuns ? dist < bestDist : runs;
+        if (!better || !airReaches(player, key, { x, y, z })) {
             continue;
         }
+        bestRuns = runs;
         best = ac;
         bestKey = key;
         bestDist = dist;
@@ -1451,6 +1463,10 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
 
     if (!best) {
         return leaveRoom(player, indoors, naturalC);
+    }
+    if (!bestRuns) {
+        const snapC = enterRoom(player, bestKey, best, roomC, naturalC);
+        return { mode: null, rate: 1, snapC };
     }
     const [, x, y, z] = bestKey.split("|");
     measureRoom(dimension, bestKey, { x: +x, y: +y, z: +z });
