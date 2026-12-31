@@ -1,5 +1,5 @@
 // ── main.js ───────────────────────────────────────────────────────────────────
-// 26.6.0 ENTRY POINT — registered in manifest.json as scripts.entry_point.
+// 26.6.1 ENTRY POINT — registered in manifest.json as scripts.entry_point.
 // Modern era rewrite: API 2.x, dynamic properties, native getBiome() only.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -139,7 +139,7 @@ world.afterEvents.worldLoad.subscribe(() => {
         const isNew = !playerTemp.has(event.player.id);
         
         if (event.initialSpawn) {
-            event.player.sendMessage("§a[TempGUI] v26.6.0 loaded!");
+            event.player.sendMessage("§a[TempGUI] v26.6.1 loaded!");
         }
 
         ensurePlayerState(event.player);
