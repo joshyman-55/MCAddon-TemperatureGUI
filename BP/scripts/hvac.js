@@ -129,9 +129,12 @@ function loadACs() {
     } catch (e) {
         acs = {};
     }
-    for (const ac of Object.values(acs)) {
+    for (const [key, ac] of Object.entries(acs)) {
         if (!MODES.includes(ac.mode)) {
             ac.mode = "cool"; // default if the mode is missing or invalid
+        }
+        if (ac.room) {
+            roomTemps.set(key, { ...ac.room, tick: system.currentTick });
         }
     }
 }
@@ -1327,6 +1330,19 @@ function airReaches(player, key, ac) {
 const roomTemps = new Map();
 const lastRoom = new Map();
 
+// Remembers the room's temperature, and saves it with the AC
+function setRoom(key, ac, c, naturalC) {
+    roomTemps.set(key, { c, naturalC, tick: system.currentTick });
+    if (c === null) {
+        return;
+    }
+    const room = { c: Math.round(c * 10) / 10, naturalC: Math.round(naturalC * 10) / 10 };
+    if (ac.room?.c !== room.c || ac.room?.naturalC !== room.naturalC) {
+        ac.room = room;
+        needsSave = true;
+    }
+}
+
 // Runs every second, so the room keeps changing with the AC on or off
 function updateRoom(key, ac) {
     if (!ac) {
@@ -1341,7 +1357,7 @@ function updateRoom(key, ac) {
     } else if (ac.on && canRun(key, ac)) {
         return;
     }
-    roomTemps.set(key, { c, naturalC, tick: system.currentTick });
+    setRoom(key, ac, c, naturalC);
 }
 
 // How warm the room is right now, even if nobody was in it
@@ -1377,7 +1393,7 @@ function enterRoom(player, key, ac, roomC, naturalC) {
         snapC = getRoomTemp(key, ac, naturalC);
     }
     lastRoom.set(player.id, key);
-    roomTemps.set(key, { c: snapC ?? roomC, naturalC, tick: system.currentTick });
+    setRoom(key, ac, snapC ?? roomC, naturalC);
     return snapC;
 }
 
