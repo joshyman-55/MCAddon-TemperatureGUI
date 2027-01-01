@@ -40,19 +40,6 @@ export function usesPalmer(player) {
     return player.hasTag(PALMER_TAG) && isTechnician(player);
 }
 
-// ── Remote unit button ────────────────────────────────────────────────────────
-// Each remote remembers its own unit: "C", "F", or "P" (technicians only).
-// Order: C → F → P (technicians) → C
-export function nextUnit(unit, player) {
-    if (unit === "C") {
-        return "F";
-    } 
-    if (unit === "F") {
-        return isTechnician(player) ? "P" : "C";
-    }
-    return "C";
-}
-
 // ── Setpoint helpers (palmer = the AC's stored value) ─────────────────────────
 function clampP(p) {
     return Math.max(SET_MIN_P, Math.min(SET_MAX_P, p));

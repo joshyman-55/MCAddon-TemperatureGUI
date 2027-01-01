@@ -10,10 +10,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { world, system, EquipmentSlot, ItemStack, LiquidType, MolangVariableMap } from "@minecraft/server";
-import { CustomForm, ModalFormData, ObservableString, ObservableBoolean } from "@minecraft/server-ui";
+import { CustomForm, ModalFormData, ObservableString, ObservableBoolean, ObservableNumber } from "@minecraft/server-ui";
 import {
     fromPalmer, toFahrenheit, isTechnician, DEFAULT_P,
-    nextUnit, formatSetpoint, stepSetpoint, parseSetpoint, rangeText
+    formatSetpoint, stepSetpoint, parseSetpoint, rangeText
 } from "./units.js";
 import { HUMIDITY_LERP_RATE } from "./playerState.js";
 
@@ -40,6 +40,7 @@ const PROBLEM_TEXT = {                    // extra line on the remote screen
 };
 const SAVE_KEY = "tempgui:acs";
 const MODE_STATE = "tempgui:mode";              // block state in ac.json
+const UNITS = ["C", "F", "P"];
 const MODES = ["auto", "cool", "heat", "fan", "dry"];   // Mode button order
 const MODE_NAME = { auto: "Auto", cool: "Cool", heat: "Heat", fan: "Fan", dry: "Dry" };
 
@@ -737,7 +738,14 @@ function openRemote(player) {
     const cleanShown = new ObservableBoolean(false);
     const btuText = new ObservableString("");
     const btuShown = new ObservableBoolean(false);
-    const unitText = new ObservableString("");
+    const unitPick = new ObservableNumber(UNITS.indexOf(unit), { clientWritable: true });
+    const unitList = [
+        { label: "°C (Celsius)", value: 0 },
+        { label: "°F (Fahrenheit)", value: 1 }
+    ];
+    if (isTechnician(player)) {
+        unitList.push({ label: "°P (Palmer)", value: 2 });
+    }
     const powerText = new ObservableString("");
 
     function refresh() {
@@ -770,7 +778,6 @@ function openRemote(player) {
         cleanShown.setData(isTechnician(player) || filter < 30);
         btuText.setData(`BTU: ${formatBtu(getBtu(ac))}`);
         btuShown.setData(isTechnician(player));
-        unitText.setData(`Unit: ${unit}`);
         powerText.setData(ac.on ? "POWER: ON" : "POWER: OFF");
     }
 
@@ -830,19 +837,22 @@ function openRemote(player) {
             typeBtu = true;
             form.close();
         }, { visible: btuShown })
-        .button(unitText, press(() => {
-            const held = getHeldRemote(player);
-            if (held) {
-                unit = nextUnit(unit, player);
-                held.setDynamicProperty(REMOTE_UNIT_PROP, unit);
-                saveHeldRemote(player, held);
-            }
-        }))
+        .dropdown("Unit", unitPick, unitList)
         .button(powerText, press(() => {
             ac.on = !ac.on;
             player.playSound("tempgui.ac_beep");
         }));
-
+    
+    unitPick.subscribe(picked => {
+        press(() => {
+            unit = UNITS[picked];
+            const held = getHeldRemote(player);
+            if (held) {
+                held.setDynamicProperty(REMOTE_UNIT_PROP, unit);
+                saveHeldRemote(player, held);
+            }
+        })();
+    });
     const live = system.runInterval(() => {
         if (!player.isValid || acs[key] !== ac) {
             system.clearRun(live);
