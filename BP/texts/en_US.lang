@@ -1,5 +1,5 @@
 pack.name=TemperatureGUI BP
 pack.description=A weather where you can feel the temperature while playing a game!
-tile.tempgui:ac.name=Air Conditioner
+tile.tempgui:ac.name=Mini-Split AC
 item.tempgui:ac_remote.name=AC Remote
-tile.tempgui:condenser.name=AC Condenser
+tile.tempgui:condenser.name=Mini-Split Condenser

@@ -61,6 +61,22 @@ const BTU_PER_BLOCK = 100;                             // for each floor block i
 const REMOTE_AC_PROP = "tempgui:ac";    // which AC it's paired with (the AC's key)
 const REMOTE_UNIT_PROP = "tempgui:unit"; // "C", "F" or "P"
 
+// What's different about each AC. The name on the left is the block's id.
+//   rate: how fast it changes the room   vent: blocks to a glass pane (none = uses a condenser)
+const AC_TYPES = {
+    "tempgui:ac": { modes: MODES, btu: 12000, rate: 1, screen: true },
+    "tempgui:portable_ac": { modes: ["cool", "fan", "dry"], btu: 8000, rate: 0.7, vent: 3 }
+};
+
+// ACs from before 26.6.5 have no type saved, so they're mini-splits
+function getType(ac) {
+    return AC_TYPES[ac.type] ?? AC_TYPES[AC_ID];
+}
+
+function newAC(type) {
+    return { type, on: false, palmer: DEFAULT_P, mode: "cool" };
+}
+
 const AC_RADIUS = 8;          // blocks from the AC
 const AC_STRENGTH = 1;      // 0–1, how far toward the setpoint
 const AC_INDOORS_ONLY = true; // decide
@@ -159,7 +175,7 @@ function getACBlock(key) {
     try {
         const [dimId, x, y, z] = key.split("|");
         const block = world.getDimension(dimId).getBlock({ x: +x, y: +y, z: +z });
-        return block?.typeId === AC_ID ? block : undefined;
+        return AC_TYPES[block?.typeId] ? block : undefined;
     } catch (e) {
         return undefined;
     }
@@ -256,7 +272,7 @@ function isDirty(ac) {
 // How fast the room changes: the fan speed, then slower for each problem
 function getRate(key, ac) {
     const c = getOutside(key).c;
-    let rate = FAN_RATE[ac.fan] ?? 1;
+    let rate = (FAN_RATE[ac.fan] ?? 1) * getType(ac).rate;
     if (isDirty(ac)) {
         rate *= 0.5;
     }
@@ -274,7 +290,7 @@ function getRate(key, ac) {
 const roomSizes = new Map(); // AC key → { tick, floor } (measured in getACInfluence)
 
 function getBtu(ac) {
-    return ac.btu ?? DEFAULT_BTU; // ACs from before this update
+    return ac.btu ?? getType(ac).btu;
 }
 
 // 12000 → "12,000"
@@ -533,11 +549,16 @@ function updateDisplay(key) {
     const shown = useF ? Math.round(toFahrenheit(c)) : Math.floor(c);
     const mode = runningMode(key, ac);
 
-    block.setPermutation(block.permutation
-        .withState(MODE_STATE, !ac.on ? "off" : mode === "rest" ? "fan" : mode)
-        .withState("tempgui:tens", Math.floor(shown / 10))
-        .withState("tempgui:ones", shown % 10)
-        .withState("tempgui:half", !useF && c % 1 !== 0));
+    let look = block.permutation
+        .withState(MODE_STATE, !ac.on ? "off" : mode === "rest" ? "fan" : mode);
+
+    if (getType(ac).screen) {
+        look = look
+            .withState("tempgui:tens", Math.floor(shown / 10))
+            .withState("tempgui:ones", shown % 10)
+            .withState("tempgui:half", !useF && c % 1 !== 0);
+    }
+    block.setPermutation(look);
 }
 
 // ── Remote helpers ────────────────────────────────────────────────────────────
@@ -811,7 +832,8 @@ function openRemote(player) {
             form.close();
         })
         .button(modeText, press(() => {
-            ac.mode = MODES[(MODES.indexOf(ac.mode) + 1) % MODES.length];
+            const modes = getType(ac).modes;
+            ac.mode = modes[(modes.indexOf(ac.mode) + 1) % modes.length];
             acAuto.delete(key);
         }))
         .button(fanText, press(() => {
@@ -1028,15 +1050,11 @@ function blowAir(block, mode, power, ac) {
 // ── AC block component ────────────────────────────────────────────────────────
 const ACComponent = {
     onPlace(e) {
-        if (e.previousBlock?.type?.id === AC_ID) {
+        if (e.previousBlock?.type?.id === e.block.type.id) {
             return;
         }
         const key = keyOf(e.dimension.id, e.block.location);
-        acs[key] = {
-            on: false,
-            palmer: DEFAULT_P,
-            mode: "cool"
-        };
+        acs[key] = newAC(e.block.typeId);
         saveACs();
         updateDisplay(key);
     },
@@ -1061,11 +1079,7 @@ const ACComponent = {
         const remote = getHeldRemote(player);
         if (remote) {
             if (!acs[key]) {
-                acs[key] = {
-                    on: false,
-                    palmer: DEFAULT_P,
-                    mode: "cool"
-                };
+                acs[key] = newAC(e.block.typeId);
                 saveACs();
                 updateDisplay(key);
             }
@@ -1526,7 +1540,7 @@ export function getACInfluence(player, indoors, roomC, naturalC, outsideC, biome
         if (!block) {
             continue;
         }
-        if (block.typeId !== AC_ID) {
+        if (!AC_TYPES[block.typeId]) {
             delete acs[key];
             saveACs();
             continue;
